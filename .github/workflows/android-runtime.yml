@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
-  first-start:
+  runtime:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -26,13 +26,16 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - run: ./gradlew :app:assembleDebug
         working-directory: android
+      - run: bash android/scripts/build-emulator-fixture.sh "$RUNNER_TEMP/time-budget-fixture"
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           disable-linux-hw-accel: false
-          script: ANDROID_SERIAL=emulator-${EMULATOR_PORT:-5554} bash android/scripts/emulator-smoke.sh
+          script: |
+            export ANDROID_SERIAL=emulator-${EMULATOR_PORT:-5554}
+            bash android/scripts/emulator-smoke.sh && bash android/scripts/emulator-controls.sh "$RUNNER_TEMP/time-budget-fixture/fixture.apk"
       - name: Upload smoke evidence (optional storage)
         id: upload_evidence
         if: always()
