@@ -68,7 +68,7 @@ try:
     code,_=api('devices/pair-code','POST',cookie=alice,status=201)
     probe('pair',code['code'])
     devices,_=api('devices',cookie=alice)
-    assert len(devices)==1 and devices[0]['name']=='Android 35 REST emulator'
+    assert len(devices)==1 and devices[0]['name']==f"Android API {adb('shell','getprop','ro.build.version.sdk')} REST emulator"
     d='devices/'+devices[0]['id']
     assert api('devices',cookie=bob)[0]==[]
     api(d+'/policy',cookie=bob,status=404)

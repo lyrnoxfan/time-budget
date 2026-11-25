@@ -91,3 +91,36 @@ test('device-initiated detach revokes only that device',async()=>{
  await req(`${d}/policy`,{actor:newPhone,status:404});
  assert.equal((await req(`devices/${phone.id}/policy`,{actor:phone})).payload.version,1);
 });
+
+// Independent accounts and credentials for each side; no Android execution is simulated here.
+test('two accounts and three device tokens isolate policies, commands, usage, heartbeats and revocation',async()=>{
+ const ownerA=await register('isolation-a'),ownerB=await register('isolation-b');
+ const a1=await pair(ownerA,'A1'),a2=await pair(ownerA,'A2'),b1=await pair(ownerB,'B1');
+ const path=p=>`devices/${p.id}`;
+ for(const [device,actor,limit] of [[a1,ownerA,12],[a2,ownerA,24],[b1,ownerB,48]]){
+  const policy={rules:[{id:randomUUID(),pkg:null,period:'DAY',limitMinutes:limit,enabled:true}],whitelist:[]};
+  await req(path(device)+'/policy',{method:'PUT',actor,body:{baseVersion:0,policy}});
+  assert.equal((await req(path(device)+'/policy',{actor:device})).payload.policy.rules[0].limitMinutes,limit);
+ }
+ for(const [other,target] of [[a1,a2],[a1,b1],[b1,a1]]){
+  for(const endpoint of ['policy','commands','usage?from=2026-11-25&to=2026-11-25'])
+   await req(path(target)+'/'+endpoint,{actor:other,status:endpoint.startsWith('usage?')?401:404});
+  await req(path(target)+'/heartbeat',{method:'POST',actor:other,body:{applied:1,usageAccess:true,accessibility:true,restriction:'rules_ready',push:null,zone:'UTC'},status:404});
+ }
+ const commandA=(await req(path(a1)+'/commands',{method:'POST',actor:ownerA,body:{requestId:randomUUID(),kind:'stop'},status:202})).payload;
+ const commandB=(await req(path(b1)+'/commands',{method:'POST',actor:ownerB,body:{requestId:randomUUID(),kind:'resume'},status:202})).payload;
+ assert.deepEqual((await req(path(a2)+'/commands',{actor:a2})).payload,[]);
+ assert.deepEqual((await req(path(a1)+'/commands',{actor:a1})).payload.map(c=>c.id),[commandA.id]);
+ assert.deepEqual((await req(path(b1)+'/commands',{actor:b1})).payload.map(c=>c.id),[commandB.id]);
+ for(const wrong of [a2,b1])await req(`commands/${commandA.id}/ack`,{method:'POST',actor:wrong,body:{status:'delivered'},status:404});
+ assert.equal((await req(path(a1)+'/commands',{actor:ownerA})).payload[0].status,'pending');
+ for(const [device,actor,ms] of [[a1,ownerA,1000],[a2,ownerA,2000],[b1,ownerB,3000]]){
+  await req(path(device)+'/usage',{method:'POST',actor:device,body:{revision:1,snapshots:[{day:'2026-11-25',deviceMs:ms,screenMs:ms,coverageMs:ms,hours:[ms,...Array(23).fill(0)],apps:[]}]}});
+  const rows=(await req(path(device)+'/usage?from=2026-11-25&to=2026-11-25',{actor})).payload.days;
+  assert.equal(rows[0].device_ms,ms);
+ }
+ await req(path(a1),{method:'DELETE',actor:ownerA});
+ await req(path(a1)+'/policy',{actor:a1,status:404});
+ assert.equal((await req(path(a2)+'/policy',{actor:a2})).payload.version,1);
+ assert.equal((await req(path(b1)+'/policy',{actor:b1})).payload.version,1);
+});

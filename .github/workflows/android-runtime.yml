@@ -1,6 +1,12 @@
 name: Android emulator smoke
 on:
   workflow_dispatch:
+    inputs:
+      api_level:
+        description: Android API to validate
+        type: choice
+        options: ['35', '29']
+        default: '35'
   pull_request:
     paths:
       - 'android/**'
@@ -39,7 +45,7 @@ jobs:
       - run: bash android/scripts/build-emulator-fixture.sh "$RUNNER_TEMP/time-budget-quota-fixture" dev.screentime.quotafixture
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 35
+          api-level: ${{ inputs.api_level || '35' }}
           target: google_apis
           arch: x86_64
           disable-linux-hw-accel: false

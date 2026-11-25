@@ -21,7 +21,7 @@ class RestSyncProbe : BroadcastReceiver() {
                     when (intent.getStringExtra("phase")) {
                         "pair" -> {
                             check(p.edit().remove("policy").putBoolean("enabled", true).commit())
-                            sync.pair("https://127.0.0.1:9443", checkNotNull(intent.getStringExtra("code")), "Android 35 REST emulator")
+                            sync.pair("https://127.0.0.1:9443", checkNotNull(intent.getStringExtra("code")), "Android API ${android.os.Build.VERSION.SDK_INT} REST emulator")
                             check(sync.paired())
                         }
                         "sync" -> {
