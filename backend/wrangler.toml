@@ -8,4 +8,4 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "time-budget"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "af13a582-26ed-4147-a0bc-cc75c15b0cb9"
