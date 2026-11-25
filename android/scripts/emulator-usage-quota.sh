@@ -28,7 +28,7 @@ case "$keyguard_mode" in
   *) exit 2 ;;
 esac
 check_overlay() {
-  adb shell dumpsys window windows | python3 -c 'import re,sys; s=sys.stdin.read(); w=re.split(r"\n\s*Window #\d+ ",s); assert len(w)>1; found=any("dev.screentime" in b and "ACCESSIBILITY_OVERLAY" in b and "mHasSurface=true" in b for b in w[1:]); sys.exit(found != (sys.argv[1]=="present"))' "$1"
+  adb shell dumpsys window windows | python3 -c 'import re,sys; s=sys.stdin.read(); w=re.split(r"\n\s*Window #\d+ ",s); assert len(w)>1; found=any("dev.screentime" in b and re.search(r"(?:ACCESSIBILITY_OVERLAY|\bty=2032\b)", b) and "mHasSurface=true" in b for b in w[1:]); sys.exit(found != (sys.argv[1]=="present"))' "$1"
 }
 read_db() {
   local dest="$out/$1"
@@ -101,6 +101,8 @@ for _ in {1..34}; do
   sleep 3
 done
 if [[ ${blocked:-false} != true ]]; then
+  adb shell dumpsys window windows
+  adb logcat -d -b crash
   adb shell dumpsys usagestats | grep -E 'SCREEN_INTERACTIVE|KEYGUARD_HIDDEN|dev.screentime.quotafixture' | tail -35 || true
 fi
 if [[ $keyguard_mode == disabled ]]; then

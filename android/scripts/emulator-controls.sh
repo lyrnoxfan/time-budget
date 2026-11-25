@@ -10,7 +10,7 @@ service="$pkg/.LimitService"
 out=${2:-android-emulator-evidence}
 mkdir -p "$out"
 exec > >(tee "$out/controls.log") 2>&1
-trap 'adb logcat -d -b crash > "$out/controls-crash.log" || true' EXIT
+trap 'rc=$?; adb logcat -d -b crash > "$out/controls-crash.log" || true; if (( rc != 0 )); then cat "$out/controls-crash.log"; adb shell dumpsys accessibility; fi' EXIT
 retry() {
   local name=$1; shift
   for _ in {1..24}; do if "$@"; then echo "PASS $name"; return 0; fi; sleep 2; done
@@ -61,7 +61,7 @@ bound() { accessibility_state bound; }
 window_state() {
   local dump
   dump=$(adb shell dumpsys window windows) || return 1
-  python3 -c 'import re,sys; s=sys.stdin.read(); expected=sys.argv[1]=="present"; valid="WINDOW MANAGER WINDOWS" in s and bool(re.search(r"\n\s*Window #\d+ ",s)); present=any("dev.screentime" in b and "ACCESSIBILITY_OVERLAY" in b and "mHasSurface=true" in b for b in re.split(r"\n\s*Window #\d+ ",s)[1:]); sys.exit(not (valid and present==expected))' "$1" <<< "$dump"
+  python3 -c 'import re,sys; s=sys.stdin.read(); expected=sys.argv[1]=="present"; valid="WINDOW MANAGER WINDOWS" in s and bool(re.search(r"\n\s*Window #\d+ ",s)); present=any("dev.screentime" in b and re.search(r"(?:ACCESSIBILITY_OVERLAY|\bty=2032\b)", b) and "mHasSurface=true" in b for b in re.split(r"\n\s*Window #\d+ ",s)[1:]); sys.exit(not (valid and present==expected))' "$1" <<< "$dump"
 }
 foreground() { adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumed' | grep -F "$1/" >/dev/null; }
 overlay() { foreground "$fixture" && window_state present; }
@@ -90,6 +90,8 @@ adb shell -T "run-as $pkg sh -c 'cat > shared_prefs/local-controls.xml'" <<XML
 <map><boolean name="enabled" value="true" /><string name="policy">{"rules":[{"id":"ci-scheduled","pkg":"$fixture","period":"DAY","from":0,"until":1439},{"id":"ci-midnight","pkg":"$fixture","period":"DAY","from":1439,"until":1}]} </string></map>
 XML
 show_app
+adb shell settings put secure enabled_accessibility_services ""
+adb shell settings put secure accessibility_enabled 0
 adb shell settings put secure enabled_accessibility_services "$service"
 adb shell settings put secure accessibility_enabled 1
 retry accessibility_service_bound bound

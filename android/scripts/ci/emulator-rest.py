@@ -103,10 +103,13 @@ try:
         for _ in range(12):
             windows=adb('shell','dumpsys','window','windows')
             blocks=re.split(r'\n\s*Window #\d+ ',windows)
-            overlay=any(pkg in b and 'ACCESSIBILITY_OVERLAY' in b and 'mHasSurface=true' in b for b in blocks[1:])
+            overlay=any(pkg in b and re.search(r'(?:ACCESSIBILITY_OVERLAY|\bty=2032\b)', b) and 'mHasSurface=true' in b for b in blocks[1:])
             if overlay == (kind=='stop'):
                 break
             time.sleep(1)
+        if overlay != (kind=='stop'):
+            print(windows, flush=True)
+            print(adb('logcat','-d','-b','crash'), flush=True)
         assert overlay == (kind=='stop'), (kind,'foreground overlay did not match remote state')
         print(f'PASS {kind}: API pending -> Android persisted state -> Android executed acknowledgement -> foreground overlay matched',flush=True)
     day0=datetime.date.today()-datetime.timedelta(days=1)
