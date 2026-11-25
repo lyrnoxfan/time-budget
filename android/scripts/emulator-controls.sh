@@ -37,15 +37,19 @@ ready_usage() {
   [[ "$xml" == *时光预算* && "$xml" == *设备活跃使用* && "$xml" != *当前没有使用情况访问权限* ]]
 }
 accessibility_state() {
-  local dump services
+  local dump services enabled target_enabled=false
   dump=$(adb shell dumpsys accessibility) || return 1
-  # Android 15 renders the bound collection as Service[label=...], not a component name.
-  services=$(awk '/Bound services:\{/ {reading=1} /Enabled services:\{/ {reading=0} reading' <<< "$dump")
-  [[ -n "$services" ]] || return 1
+  # Android 15's Bound services section has the display label, not a component.
+  # Read the enabled component separately, accepting either flattening form.
+  services=$(grep -m1 -E '^[[:space:]]*Bound services:\{' <<< "$dump") || return 1
+  enabled=$(adb shell settings get secure enabled_accessibility_services | tr -d '\r') || return 1
+  case ":$enabled:" in
+    *":$service:"*|*":$pkg/$pkg.LimitService:"*) target_enabled=true ;;
+  esac
   if [[ $1 == bound ]]; then
-    [[ "$services" == *'Service[label=时光预算限制服务,'* && "$dump" == *"$service"* ]]
+    [[ $target_enabled == true && "$services" == *'Service[label=时光预算限制服务,'* ]]
   else
-    [[ "$services" != *'Service[label=时光预算限制服务,'* ]]
+    [[ $target_enabled == false && "$services" != *'Service[label=时光预算限制服务,'* ]]
   fi
 }
 bound() { accessibility_state bound; }
@@ -103,7 +107,7 @@ show_fixture
 retry restriction_recovers_offline overlay
 boot_before=$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')
 adb reboot
-adb wait-for-device
+timeout 180s adb wait-for-device
 retry android_boot_completed boot_completed
 boot_after=$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')
 [[ -n $boot_before && -n $boot_after && "$boot_before" != "$boot_after" ]]
