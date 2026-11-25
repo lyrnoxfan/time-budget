@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.os.UserManager
@@ -42,6 +43,7 @@ abstract class UsageDb : RoomDatabase() { abstract fun usage(): UsageDao }
 class UsageRepository(private val context: Context, private val db: UsageDb) {
     // Protected by Room's serialized transactions. A pending sample is not usage data.
     private var keyguardSample: Event? = null
+    private var screenSample: Event? = null
     fun permitted(): Boolean = context.getSystemService(AppOpsManager::class.java)
         .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
     suspend fun collect(): Boolean = db.withTransaction {
@@ -55,16 +57,19 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
             JSONArray().apply { s.resumed.forEach { put(JSONArray().put(it.first).put(it.second)) } }.toString(), s.screen, s.unlocked)
         if (!permitted()) {
             keyguardSample = null
+            screenSample = null
             dao.saveCursor(encode(State(maxOf(end, old?.at ?: end))))
             return@withTransaction false
         }
         if (!context.getSystemService(UserManager::class.java).isUserUnlocked) {
             keyguardSample = null
+            screenSample = null
             return@withTransaction false
         }
         // Retain the old watermark on a backwards clock jump to avoid replaying committed events.
         if (old != null && end <= old.at) {
             keyguardSample = null
+            screenSample = null
             if (old.screen != null || old.unlocked != null || old.resumed != "[]") dao.saveCursor(encode(State(old.at)))
             return@withTransaction false
         }
@@ -83,6 +88,7 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
         }, old.screen, old.unlocked)
         if (jump) {
             keyguardSample = null
+            screenSample = null
             dao.saveCursor(encode(State(end)))
             return@withTransaction false
         }
@@ -105,6 +111,7 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
         }
         if (!permitted()) {
             keyguardSample = null
+            screenSample = null
             dao.saveCursor(encode(State(end)))
             return@withTransaction false
         }
@@ -113,7 +120,14 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
         // elapsed time before a known state, or use a sample from a discontinuity.
         val sample = keyguardSample?.takeIf { continuous && it.at >= start }
         if (sample != null && sample.at < end && initial.unlocked == null) input += sample
+        val observedScreen = screenSample?.takeIf { continuous && it.at >= start }
+        if (observedScreen != null && observedScreen.at < end && initial.screen == null) input += observedScreen
         val projection = Usage.project(initial, end, zone, input)
+        val nextScreenSample = if (projection.state.screen != null) null
+            else observedScreen?.takeIf { it.at >= end } ?: runCatching {
+                if (context.getSystemService(PowerManager::class.java).isInteractive)
+                    Event(System.currentTimeMillis(), Signal.SCREEN_SAMPLE_ON) else null
+            }.getOrNull()
         val nextSample = if (projection.state.unlocked != null) null
             else sample?.takeIf { it.at >= end } ?: runCatching {
                 val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -126,6 +140,7 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
         }
         dao.saveCursor(encode(projection.state))
         keyguardSample = nextSample
+        screenSample = nextScreenSample
         true
     }
     suspend fun read(first: LocalDate, last: LocalDate) = db.usage().read(first.toString(), last.toString())

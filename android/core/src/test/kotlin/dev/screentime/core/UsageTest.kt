@@ -51,4 +51,19 @@ class UsageTest {
         val p=Usage.project(State(0,screen=true,unlocked=true),50,utc,listOf(Event(10,Signal.RESUME,"a","One"),Event(10,Signal.RESUME,"a","One"),Event(30,Signal.PAUSE,"a","One"),Event(40,Signal.STOP,"a","One")))
         assertEquals(Measure(20,1),p.buckets.getValue(Bucket("1970-01-01",0,"a")))
     }
+    @Test fun liveScreenSampleStartsAtObservationAndCannotOverrideOff() {
+        val key = Bucket("1970-01-01",0,"app")
+        val initial = State(0,setOf("app" to "Activity"),unlocked=true)
+        val p = Usage.project(initial,100,utc,listOf(Event(40,Signal.SCREEN_SAMPLE_ON),Event(70,Signal.SCREEN_OFF)))
+        assertEquals(30L,p.buckets.getValue(key).ms)
+        val off = Usage.project(initial.copy(screen=false),100,utc,listOf(Event(40,Signal.SCREEN_SAMPLE_ON)))
+        assertNull(off.buckets[key])
+    }
+    @Test fun liveSamplesTogetherNeverBackfillUnknownScreenOrLockState() {
+        val p=Usage.project(State(0,setOf("app" to "Activity")),100,utc,
+            listOf(Event(40,Signal.SCREEN_SAMPLE_ON),Event(60,Signal.KEYGUARD_SAMPLE_UNLOCKED)))
+        assertEquals(40L,p.buckets.getValue(Bucket("1970-01-01",0,"app")).ms)
+        val retry=Usage.project(p.state,120,utc,emptyList())
+        assertEquals(20L,retry.buckets.getValue(Bucket("1970-01-01",0,"app")).ms)
+    }
 }

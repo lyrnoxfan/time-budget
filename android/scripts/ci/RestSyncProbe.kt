@@ -1,52 +1,54 @@
 package dev.screentime
 
-import android.app.Activity
-import android.app.Instrumentation
-import android.os.Bundle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import kotlinx.coroutines.*
+import org.json.JSONObject
 
-// Copied into a dedicated CI-only debug APK; never shipped with the app.
-class RestSyncProbe : Instrumentation() {
-    private lateinit var args: Bundle
-    override fun onCreate(arguments: Bundle?) {
-        args = arguments ?: Bundle()
-        super.onCreate(arguments)
-        start()
-    }
-    override fun onStart() {
-        val report = Bundle()
-        val ok = runCatching {
-            val app = targetContext.applicationContext as TimeApp
-            val p = controlPrefs(app)
-            val sync = DeviceSync(app)
-            when (args.getString("phase")) {
-                "pair" -> runBlocking {
-                    check(p.edit().remove("policy").putBoolean("enabled", true).commit())
-                    sync.pair("https://127.0.0.1:9443", checkNotNull(args.getString("code")), "Android 35 REST emulator")
-                    check(sync.paired())
+// CI-only receiver in a disposable trust-configured APK, never in shipped source sets.
+// Unlike am instrument, a broadcast does not force-stop the accessibility process.
+class RestSyncProbe : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        Thread {
+            val report = JSONObject()
+            try {
+                runBlocking {
+                    val app = context.applicationContext as TimeApp
+                    val p = controlPrefs(app)
+                    val sync = DeviceSync(app)
+                    when (intent.getStringExtra("phase")) {
+                        "pair" -> {
+                            check(p.edit().remove("policy").putBoolean("enabled", true).commit())
+                            sync.pair("https://127.0.0.1:9443", checkNotNull(intent.getStringExtra("code")), "Android 35 REST emulator")
+                            check(sync.paired())
+                        }
+                        "sync" -> {
+                            val ready = withTimeoutOrNull(15_000) {
+                                while (!accessibilityActive(app)) delay(250)
+                                true
+                            } == true
+                            report.put("accessibilityReady",ready).put("usageReady",app.usage.permitted())
+                                .put("localEnabled",p.getBoolean("enabled",false))
+                            check(ready && app.usage.permitted() && p.getBoolean("enabled",false))
+                            check(sync.paired() && sync.sync() && sync.paired())
+                        }
+                        else -> error("Unknown test phase")
+                    }
+                    report.put("policyVersion",p.getInt("remote_version",0).toString())
+                    report.put("localStop",(p.getLong("remote_stop",0)>System.currentTimeMillis()).toString())
+                    report.put("probe","ok")
                 }
-                "sync" -> runBlocking {
-                    // am instrument starts the target anew; allow Android to reconnect its service.
-                    val ready = withTimeoutOrNull(15_000) {
-                        while (!accessibilityActive(app)) delay(250)
-                        true
-                    } == true
-                    report.putString("accessibilityReady", ready.toString())
-                    report.putString("usageReady", app.usage.permitted().toString())
-                    report.putString("localEnabled", p.getBoolean("enabled", false).toString())
-                    check(ready && app.usage.permitted() && p.getBoolean("enabled", false))
-                    check(sync.paired() && sync.sync() && sync.paired()) { "sync failed or pairing no longer available" }
-                }
-                else -> error("Unknown test phase")
+            } catch (e: Exception) {
+                // Allowlisted diagnostics only: no HTTP bodies, tokens or pairing codes.
+                report.put("probe",e.javaClass.simpleName)
+            } finally {
+                val tmp = java.io.File(context.filesDir,"ci-result.tmp")
+                tmp.writeText(report.toString())
+                tmp.renameTo(java.io.File(context.filesDir,"ci-result.json"))
+                pending.finish()
             }
-            report.putString("policyVersion", p.getInt("remote_version", 0).toString())
-            report.putString("localStop", (p.getLong("remote_stop", 0) > System.currentTimeMillis()).toString())
-        }
-        val failure = ok.exceptionOrNull()
-        // Never print a payload, pairing code, bearer, or exception containing HTTP details.
-        report.putString("probe", if (failure == null) "ok" else failure.javaClass.simpleName)
-        finish(if (failure == null) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
+        }.start()
     }
 }

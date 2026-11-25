@@ -22,8 +22,9 @@ cp "$out/ca.pem" "$p/res/raw/local_ci_ca.pem"
 cp "$root/android/scripts/ci/RestSyncProbe.kt" "$p/java/dev/screentime/"
 cat > "$p/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/local_ci_trust" />
-    <instrumentation android:name="dev.screentime.RestSyncProbe" android:targetPackage="dev.screentime" />
+    <application android:networkSecurityConfig="@xml/local_ci_trust">
+        <receiver android:name="dev.screentime.RestSyncProbe" android:exported="true" />
+    </application>
 </manifest>
 XML
 cat > "$p/res/xml/local_ci_trust.xml" <<'XML'

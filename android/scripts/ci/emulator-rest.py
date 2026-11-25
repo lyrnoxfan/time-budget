@@ -32,13 +32,20 @@ def api(path, method='GET', body=None, cookie=None, status=200):
         return json.load(response), response.headers.get('Set-Cookie','').split(';',1)[0]
 
 def probe(phase, code=None):
-    args = ['shell','am','instrument','-w','-e','phase',phase]
+    adb('shell','run-as',pkg,'rm','-f','files/ci-result.json')
+    args = ['shell','am','broadcast','-n',f'{pkg}/.RestSyncProbe','--es','phase',phase]
     if code:
-        args += ['-e','code',code]
-    output = adb(*args, f'{pkg}/.RestSyncProbe')
-    # Deliberately allowlist only status output, never print raw runner output.
-    result = dict(re.findall(r'^INSTRUMENTATION_RESULT: (probe|policyVersion|localStop|accessibilityReady|usageReady|localEnabled)=(.*)$',output,re.M))
-    assert result.get('probe') == 'ok' and 'INSTRUMENTATION_CODE: -1' in output, (phase,result)
+        args += ['--es','code',code]
+    adb(*args)
+    for _ in range(60):
+        read = subprocess.run(['adb','shell','run-as',pkg,'cat','files/ci-result.json'],capture_output=True,text=True,timeout=10)
+        if read.returncode == 0:
+            result=json.loads(read.stdout)
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError('CI sync receiver timed out')
+    assert result.get('probe') == 'ok', (phase,result)
     return result
 
 for i in range(30):
@@ -92,7 +99,16 @@ try:
         history=api(d+'/commands',cookie=alice)[0]
         result=next(row for row in history if row['id']==entry['id'])
         assert result['status']=='executed' and result['result'] and observed['localStop']==want, (kind, result['status'], result['result'], observed)
-        print(f'PASS {kind}: API pending -> Android persisted state -> Android executed acknowledgement',flush=True)
+        adb('shell','am','start','-W','-n',fixture+'/.FixtureActivity')
+        for _ in range(12):
+            windows=adb('shell','dumpsys','window','windows')
+            blocks=re.split(r'\n\s*Window #\d+ ',windows)
+            overlay=any(pkg in b and 'ACCESSIBILITY_OVERLAY' in b and 'mHasSurface=true' in b for b in blocks[1:])
+            if overlay == (kind=='stop'):
+                break
+            time.sleep(1)
+        assert overlay == (kind=='stop'), (kind,'foreground overlay did not match remote state')
+        print(f'PASS {kind}: API pending -> Android persisted state -> Android executed acknowledgement -> foreground overlay matched',flush=True)
     day0=datetime.date.today()-datetime.timedelta(days=1)
     day1=datetime.date.today()+datetime.timedelta(days=1)
     usage=api(d+f'/usage?from={day0}&to={day1}',cookie=alice)[0]
