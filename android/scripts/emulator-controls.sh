@@ -37,10 +37,16 @@ ready_usage() {
   [[ "$xml" == *时光预算* && "$xml" == *设备活跃使用* && "$xml" != *当前没有使用情况访问权限* ]]
 }
 accessibility_state() {
-  local services
-  services=$(adb shell dumpsys accessibility | grep -Ei 'bound services:|mBoundServices') || return 1
-  if [[ $1 == bound ]]; then [[ "$services" == *"$pkg/"* || "$services" == *"$pkg."* ]];
-  else [[ "$services" != *"$pkg/"* && "$services" != *"$pkg."* ]]; fi
+  local dump services
+  dump=$(adb shell dumpsys accessibility) || return 1
+  # Android 15 renders the bound collection as Service[label=...], not a component name.
+  services=$(awk '/Bound services:\{/ {reading=1} /Enabled services:\{/ {reading=0} reading' <<< "$dump")
+  [[ -n "$services" ]] || return 1
+  if [[ $1 == bound ]]; then
+    [[ "$services" == *'Service[label=时光预算限制服务,'* && "$dump" == *"$service"* ]]
+  else
+    [[ "$services" != *'Service[label=时光预算限制服务,'* ]]
+  fi
 }
 bound() { accessibility_state bound; }
 window_state() {
