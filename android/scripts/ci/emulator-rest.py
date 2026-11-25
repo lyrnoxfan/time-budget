@@ -37,7 +37,7 @@ def probe(phase, code=None):
         args += ['-e','code',code]
     output = adb(*args, f'{pkg}/.RestSyncProbe')
     # Deliberately allowlist only status output, never print raw runner output.
-    result = dict(re.findall(r'^INSTRUMENTATION_RESULT: (probe|policyVersion|localStop)=(.*)$',output,re.M))
+    result = dict(re.findall(r'^INSTRUMENTATION_RESULT: (probe|policyVersion|localStop|accessibilityReady|usageReady|localEnabled)=(.*)$',output,re.M))
     assert result.get('probe') == 'ok' and 'INSTRUMENTATION_CODE: -1' in output, (phase,result)
     return result
 
@@ -72,6 +72,15 @@ try:
                ('settings','put','secure','accessibility_enabled','1')]:
         adb('shell',*op)
     adb('shell','am','start','-W','-n',pkg+'/.MainActivity')
+    for attempt in range(15):
+        dump = adb('shell','dumpsys','accessibility')
+        bound = next((l for l in dump.splitlines() if l.strip().startswith('Bound services:{')), '')
+        if 'Service[label=时光预算限制服务,' in bound:
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError('Android LimitService did not bind before a remote command could be tested')
+    print('PASS Android LimitService bound before testing remote commands',flush=True)
     assert api(d+'/policy','PUT',{'baseVersion':0,'policy':{'rules':[{'id':str(uuid.uuid4()),'pkg':fixture,'period':'DAY','limitMinutes':180,'enabled':True}],'whitelist':[]}},alice)[0]=={'version':1}
     assert probe('sync')['policyVersion']=='1'
     assert api(d,cookie=alice)[0]['applied']==1
@@ -79,10 +88,10 @@ try:
     for kind, want in [('stop','true'),('resume','false')]:
         entry,_=api(d+'/commands','POST',{'requestId':str(uuid.uuid4()),'kind':kind},alice,202)
         assert entry['status']=='pending'
-        assert probe('sync')['localStop']==want
+        observed=probe('sync')
         history=api(d+'/commands',cookie=alice)[0]
         result=next(row for row in history if row['id']==entry['id'])
-        assert result['status']=='executed' and result['result'], result['status']
+        assert result['status']=='executed' and result['result'] and observed['localStop']==want, (kind, result['status'], result['result'], observed)
         print(f'PASS {kind}: API pending -> Android persisted state -> Android executed acknowledgement',flush=True)
     day0=datetime.date.today()-datetime.timedelta(days=1)
     day1=datetime.date.today()+datetime.timedelta(days=1)
