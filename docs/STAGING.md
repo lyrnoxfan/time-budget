@@ -25,6 +25,6 @@
 
 官方参考：[Cloudflare Workers 额度](https://developers.cloudflare.com/workers/platform/pricing/) · [D1 额度](https://developers.cloudflare.com/d1/platform/pricing/) · [FCM 费用](https://firebase.google.com/products/cloud-messaging) · [FCM HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)。
 
-### 不依赖云账号的安装冒烟
+### 不依赖云账号的模拟器验证
 
-已有本项目专用 GitHub 仓库时，可在 Actions 手动运行 `Android emulator smoke`；它在带 KVM 的临时 Android 35 模拟器上安装、启动、检查真实的权限缺失提示，并在结束应用进程后再次检查。也可用已启动的专用模拟器直接运行 `ANDROID_SERIAL=emulator-5554 bash android/scripts/emulator-smoke.sh`。它不会代用户授予权限，也不替代获得授权后的限制、整机重启或 FCM 验收。需有可用的仓库和 runner 配额。留存 `android-emulator-evidence` 中的 XML、截图和日志。
+已有本项目专用 GitHub 仓库时，可在 Actions 手动运行 `Android emulator smoke`；它在带 KVM 的临时 Android 35 模拟器上安装、启动、检查真实的权限缺失提示，并在结束应用进程后再次检查。也可用已启动的专用模拟器直接运行 `ANDROID_SERIAL=emulator-5554 bash android/scripts/emulator-smoke.sh`。本地这个冒烟脚本不会授予权限。完整 CI 另在一次性 GitHub Android 35 模拟器中用 ADB 设置测试权限，并写入只限测试夹具的规则。它检查测试权限切换、夹具前台限制、系统设置和桌面放行、飞行模式及整机重启（启动标识改变），不代替真实设备使用者的手动授权、历史统计或 FCM 验收。需有可用的仓库和 runner 配额。XML 与截图在 `android-emulator-evidence`，归档受 GitHub 存储额度限制；测试判定另见运行日志。

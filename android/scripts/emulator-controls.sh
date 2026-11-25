@@ -15,12 +15,34 @@ retry() { local name=$1; shift; for _ in {1..24}; do if "$@"; then echo "PASS $n
 show_app() { adb shell am start -W -n "$pkg/.MainActivity" >/dev/null; }
 show_fixture() { adb shell am start -W -n "$fixture/.FixtureActivity" >/dev/null; }
 missing_usage() { adb shell uiautomator dump /sdcard/time-budget-controls.xml >/dev/null 2>&1 && adb shell cat /sdcard/time-budget-controls.xml | grep -F '当前没有使用情况访问权限' >/dev/null; }
-ready_usage() { adb shell uiautomator dump /sdcard/time-budget-controls.xml >/dev/null 2>&1 && adb shell cat /sdcard/time-budget-controls.xml | grep -F '时光预算' >/dev/null && ! adb shell cat /sdcard/time-budget-controls.xml | grep -F '当前没有使用情况访问权限' >/dev/null; }
-bound() { adb shell dumpsys accessibility | grep -Ei 'bound services:|mBoundServices' | grep -F "$pkg" >/dev/null; }
-overlay() { adb shell dumpsys window windows | python3 -c 'import re,sys; s=sys.stdin.read(); sys.exit(not any("dev.screentime" in b and "ACCESSIBILITY_OVERLAY" in b and "mHasSurface=true" in b for b in re.split(r"\n\s*Window #\d+ ",s)))'; }
-no_overlay() { ! overlay; }
+ready_usage() {
+  local xml
+  xml=$(adb shell uiautomator dump /sdcard/time-budget-controls.xml 2>/dev/null && adb shell cat /sdcard/time-budget-controls.xml) || return 1
+  [[ "$xml" == *时光预算* && "$xml" == *设备活跃使用* && "$xml" != *当前没有使用情况访问权限* ]]
+}
+accessibility_state() {
+  local services
+  services=$(adb shell dumpsys accessibility | grep -Ei 'bound services:|mBoundServices') || return 1
+  if [[ $1 == bound ]]; then [[ "$services" == *"$pkg/"* || "$services" == *"$pkg."* ]];
+  else [[ "$services" != *"$pkg/"* && "$services" != *"$pkg."* ]]; fi
+}
+bound() { accessibility_state bound; }
+window_state() {
+  local dump
+  dump=$(adb shell dumpsys window windows) || return 1
+  python3 -c 'import re,sys; s=sys.stdin.read(); expected=sys.argv[1]=="present"; valid="WINDOW MANAGER WINDOWS" in s and bool(re.search(r"\n\s*Window #\d+ ",s)); present=any("dev.screentime" in b and "ACCESSIBILITY_OVERLAY" in b and "mHasSurface=true" in b for b in re.split(r"\n\s*Window #\d+ ",s)[1:]); sys.exit(not (valid and present==expected))' "$1" <<< "$dump"
+}
+foreground() { adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumed' | grep -F "$1/" >/dev/null; }
+overlay() { foreground "$fixture" && window_state present; }
+no_overlay() { window_state absent; }
+exempt_foreground() { foreground "$1" && no_overlay; }
+accessibility_revoked() { accessibility_state unbound && exempt_foreground "$fixture"; }
 boot_completed() { [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; }
-assert_offline() { [[ $(adb shell settings get global airplane_mode_on | tr -d '\r') == 1 ]] && ! adb shell dumpsys connectivity | grep -E 'Active default network: [0-9]+' >/dev/null; }
+assert_offline() {
+  [[ $(adb shell settings get global airplane_mode_on | tr -d '\r') == 1 ]] &&
+    adb shell dumpsys connectivity | tr -d '\r' | grep -E '^[[:space:]]*Active default network: none[[:space:]]*$' >/dev/null
+}
+
 adb install "${1:?fixture APK required}"
 adb shell cmd appops set "$pkg" GET_USAGE_STATS allow
 show_app
@@ -29,7 +51,7 @@ adb shell am force-stop "$pkg"
 adb shell run-as "$pkg" mkdir -p shared_prefs
 adb shell -T "run-as $pkg sh -c 'cat > shared_prefs/local-controls.xml'" <<XML
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map><boolean name="enabled" value="true" /><string name="policy">{"rules":[{"id":"ci-scheduled","pkg":"$fixture","period":"DAY","from":0,"until":1439}]} </string></map>
+<map><boolean name="enabled" value="true" /><string name="policy">{"rules":[{"id":"ci-scheduled","pkg":"$fixture","period":"DAY","from":0,"until":1439},{"id":"ci-midnight","pkg":"$fixture","period":"DAY","from":1439,"until":1}]} </string></map>
 XML
 show_app
 adb shell settings put secure enabled_accessibility_services "$service"
@@ -39,15 +61,17 @@ show_fixture
 retry restricted_app_overlay overlay
 adb exec-out screencap -p > "$out/restricted.png"
 adb shell am start -W -a android.settings.SETTINGS >/dev/null
-retry system_settings_exempt no_overlay
+retry system_settings_exempt exempt_foreground com.android.settings
 show_fixture
 retry restricted_after_return overlay
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
 retry airplane_mode_no_default_network assert_offline
+home=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -1)
+[[ "$home" == */* ]]
 adb shell input keyevent HOME
-retry launcher_exempt_offline no_overlay
+retry launcher_exempt_offline exempt_foreground "${home%%/*}"
 show_fixture
 retry restriction_recovers_offline overlay
 boot_before=$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')
@@ -55,7 +79,7 @@ adb reboot
 adb wait-for-device
 retry android_boot_completed boot_completed
 boot_after=$(adb shell cat /proc/sys/kernel/random/boot_id | tr -d '\r')
-[[ -n $boot_after && "$boot_before" != "$boot_after" ]]
+[[ -n $boot_before && -n $boot_after && "$boot_before" != "$boot_after" ]]
 echo 'PASS actual_emulator_os_reboot'
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
@@ -64,7 +88,7 @@ retry offline_after_reboot assert_offline
 show_fixture
 retry persisted_restriction_after_offline_reboot overlay
 adb shell cmd appops set "$pkg" GET_USAGE_STATS ignore
-retry usage_revocation_removes_overlay no_overlay
+retry usage_revocation_removes_overlay exempt_foreground "$fixture"
 show_app
 retry usage_revocation_visible missing_usage
 adb shell cmd appops set "$pkg" GET_USAGE_STATS allow
@@ -74,4 +98,4 @@ show_fixture
 retry restriction_restored overlay
 adb shell settings delete secure enabled_accessibility_services >/dev/null
 adb shell settings put secure accessibility_enabled 0
-retry accessibility_revocation_removes_overlay no_overlay
+retry accessibility_revocation_removes_overlay accessibility_revoked
