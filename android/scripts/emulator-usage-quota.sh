@@ -39,13 +39,36 @@ for _ in {1..20}; do
   sleep 1
 done
 grep -m1 -E '^[[:space:]]*Bound services:\{' <<< "$dump" | grep -qF 'Service[label=时光预算限制服务,'
-# Trigger real display/keyguard transitions before counting fixture use.
+# The CI image may ship with its swipe lock screen disabled. Opt this disposable
+# emulator into normal keyguard transitions; do not inject UsageEvents or seed Room.
+adb shell locksettings set-disabled false | tee "$out/keyguard-setup.log"
+adb shell settings --user 0 put secure lock_screen_lock_after_timeout 0
+adb shell dumpsys usagestats > "$out/before-keyguard.txt"
 adb shell input keyevent KEYCODE_SLEEP
 sleep 3
 adb shell input keyevent KEYCODE_WAKEUP
+sleep 2
 adb shell wm dismiss-keyguard
-adb shell am start -W -n "$fixture/.FixtureActivity" >/dev/null
-sleep 7
+hidden_before=$(grep -c 'type=KEYGUARD_HIDDEN ' "$out/before-keyguard.txt" || true)
+for _ in {1..10}; do
+  adb shell dumpsys usagestats > "$out/after-keyguard.txt"
+  hidden_after=$(grep -c 'type=KEYGUARD_HIDDEN ' "$out/after-keyguard.txt" || true)
+  (( hidden_after > hidden_before )) && break
+  sleep 1
+done
+for signal in KEYGUARD_SHOWN KEYGUARD_HIDDEN; do
+  before=$(grep -c "type=$signal " "$out/before-keyguard.txt" || true)
+  after=$(grep -c "type=$signal " "$out/after-keyguard.txt" || true)
+  if (( after <= before )); then
+    echo "Fixture precondition failed: no new $signal event (before=$before, after=$after)"
+    adb shell dumpsys window policy | grep -Ei 'keyguard|showing|occluded' | tail -35 || true
+    exit 1
+  fi
+  echo "PASS fresh $signal event (before=$before, after=$after)"
+done
+adb shell am start -W -n "$fixture/.FixtureActivity" | tee "$out/fixture-start.txt"
+grep -q '^Status: ok' "$out/fixture-start.txt"
+sleep 40
 check_overlay absent
 echo 'PASS no overlay below one minute of real foreground activity'
 for _ in {1..34}; do
