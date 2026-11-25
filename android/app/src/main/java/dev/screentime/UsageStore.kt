@@ -61,16 +61,22 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
             return@withTransaction false
         }
         val maxLookback = TimeUnit.HOURS.toMillis(24)
+        val sameBoot = old != null && boot >= 0 && old.boot == boot && old.elapsed <= elapsed
+        val jump = old != null && sameBoot && wallClockJump(old.at, old.elapsed, end, elapsed)
         val start = when {
+            jump -> end
             old == null -> maxOf(end - elapsed + 3_000, end - maxLookback)
             old.boot != boot || old.elapsed > elapsed -> maxOf(old.at, end - elapsed + 3_000, end - maxLookback)
             else -> maxOf(old.at, end - maxLookback)
         }.coerceAtMost(end)
-        val continuous = old != null && boot >= 0 && old.boot == boot && old.elapsed <= elapsed && old.at == start &&
-            kotlin.math.abs((end-old.at) - (elapsed-old.elapsed)) < 30_000
+        val continuous = old != null && sameBoot && old.at == start && !jump
         val initial = if (!continuous || old == null) State(start) else State(start, JSONArray(old.resumed).let { a ->
             (0 until a.length()).map { a.getJSONArray(it).let { row -> row.getString(0) to row.getString(1) } }.toSet()
         }, old.screen, old.unlocked)
+        if (jump) {
+            dao.saveCursor(encode(State(end)))
+            return@withTransaction false
+        }
         val stream = context.getSystemService(UsageStatsManager::class.java).queryEvents(start, end) ?: return@withTransaction false
         val input = mutableListOf<Event>()
         val event = UsageEvents.Event()

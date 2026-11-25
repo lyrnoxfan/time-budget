@@ -17,3 +17,6 @@ delivery/
 *.log
 delivery-v011/
 .kotlin/
+
+delivery-v012/
+android-emulator-evidence/

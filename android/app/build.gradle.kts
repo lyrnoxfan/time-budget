@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "dev.screentime"
     compileSdk = 35
-    defaultConfig { applicationId = "dev.screentime"; minSdk = 29; targetSdk = 35; versionCode = 2; versionName = "0.1.1" }
+    defaultConfig { applicationId = "dev.screentime"; minSdk = 29; targetSdk = 35; versionCode = 3; versionName = "0.1.2" }
     defaultConfig {
         listOf("firebase_app_id", "firebase_api_key", "firebase_project_id", "firebase_sender_id").forEach { field ->
             resValue("string", field, providers.gradleProperty(field).orElse("").get())

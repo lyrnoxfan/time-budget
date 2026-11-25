@@ -78,3 +78,7 @@ fun periodStart(day: LocalDate, period: Period): LocalDate = when (period) {
     Period.WEEK -> day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     Period.MONTH -> day.withDayOfMonth(1)
 }
+
+/** The wall watermark and observation timestamp advance together during normal sampling. */
+fun wallClockJump(oldWall: Long, oldElapsed: Long, wall: Long, elapsed: Long): Boolean =
+    kotlin.math.abs((wall - oldWall) - (elapsed - oldElapsed)) >= 30_000

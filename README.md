@@ -46,6 +46,6 @@ pnpm run preview:build
 
 API/状态定义见 [docs/API.md](docs/API.md)，统计、权限和数据说明见 [docs/PRIVACY.md](docs/PRIVACY.md)，实际结果与待做设备验收见 [docs/TESTS.md](docs/TESTS.md)。
 
-## 0.1.1 验收入口
+## 设备验收入口
 
 本机统计的应用列表可直接进入指定应用的限额编辑；「本机限制」可为设备或所选应用增加额度，也可仅解除所选应用规则 30 分钟。增加额度不会自动跳过定时规则；解除 App 规则不会解除设备级暂停。报告与设备验收清单见 [docs/TESTS.md](docs/TESTS.md)；隔离发布及真实 FCM 验收见 [docs/STAGING.md](docs/STAGING.md)。

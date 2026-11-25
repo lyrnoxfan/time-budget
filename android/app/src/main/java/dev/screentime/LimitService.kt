@@ -60,8 +60,10 @@ class LimitService : AccessibilityService() {
             !app.usage.permitted() || exempt(pkg) || local.getLong("pause",0) > now.toInstant().toEpochMilli()) return clearPanel()
         val policy = effectivePolicy(this)
         if (policy.rules.isEmpty() && policy.stopUntil == null) return clearPanel()
-        val collected = app.usage.collect()
-        if (!collected && local.getLong("remote_stop",0) <= now.toInstant().toEpochMilli()) return clearPanel()
+        // A transient event-query failure must not clear an already reached limit or a schedule.
+        // Use only persisted samples; never fill a missing interval with guessed usage.
+        try { app.usage.collect() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        if (!app.usage.permitted()) return clearPanel()
         val last=now.toLocalDate()
         val first=minOf(periodStart(last,Period.WEEK),periodStart(last,Period.MONTH))
         val slices=app.usage.read(first,last)
@@ -131,5 +133,5 @@ fun effectivePolicy(context:Context):Policy {
     val local=readPolicy(p.getString("policy",null))
     val remote=readPolicy(p.getString("remote_policy",null))
     return Policy(local.rules+remote.rules,local.whitelist+remote.whitelist,
-        maxOf(local.stopUntil ?: 0,p.getLong("remote_stop",0)).takeIf { it > 0 })
+        maxOf(local.stopUntil ?: 0, remote.stopUntil ?: 0,p.getLong("remote_stop",0)).takeIf { it > 0 })
 }

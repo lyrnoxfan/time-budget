@@ -15,6 +15,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dev.screentime.core.Usage
+import dev.screentime.core.CommandClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.sync.Mutex
@@ -120,21 +121,27 @@ class DeviceSync(private val app:TimeApp) {
                     }))
             }
             updatePolicy()
-            val serverNow=heartbeat().getLong("serverNow")
             val elapsed=SystemClock.elapsedRealtime()
+            val serverNow=heartbeat().getLong("serverNow")
+            val clock=CommandClock(serverNow,elapsed)
             val commands=JSONArray(get("commands"))
             val floor=serverNow-172800000
             val swept=p.edit();p.all.filter { (k,v)-> k.startsWith("cmd_")&&v is String&&runCatching{JSONObject(v).getLong("at")<floor}.getOrDefault(false) }.keys.forEach{swept.remove(it)};swept.apply()
             for(i in 0 until commands.length()) {
-                val cmd=commands.getJSONObject(i);val cid=cmd.getString("id");val expiry=cmd.getLong("expires");val serverEstimate=serverNow+SystemClock.elapsedRealtime()-elapsed
-                if(expiry<=serverEstimate)continue
+                val cmd=commands.getJSONObject(i);val cid=cmd.getString("id");val expiry=cmd.getLong("expires");
+                if(clock.expired(expiry,SystemClock.elapsedRealtime()))continue
                 fun ack(status:String,result:String?=null) {
                     request(base,"commands/$cid/ack","POST",JSONObject().put("status",status).apply { if(result!=null)put("result",result) },token)
                 }
-                if(cmd.getString("status")=="pending")ack("delivered")
+                if(cmd.getString("status")=="pending") {
+                    try { ack("delivered") } catch(e:ApiFailure) { if(e.code==409)continue else throw e }
+                }
                 val key="cmd_$cid"
                 var known=p.getString(key,null)?.let(::JSONObject)
                 if(known==null){
+                    val monotonic=SystemClock.elapsedRealtime()
+                    if(clock.expired(expiry,monotonic))continue
+                    val serverEstimate=clock.estimate(monotonic)
                     val edit=p.edit(); val timestamp=System.currentTimeMillis();val args=cmd.getJSONObject("args")
                     var completed=true
                     fun addGrant(minutes:Int,pkg:String?,release:Boolean,lifespan:Long){
@@ -145,7 +152,7 @@ class DeviceSync(private val app:TimeApp) {
                     val live=p.getBoolean("enabled",false)&&accessibilityActive(app)&&app.usage.permitted()
                     val result=when(cmd.getString("kind")) {
                         "stop"->if(live){edit.putLong("remote_stop",timestamp+3600000);"已保存一小时暂停规则；只限制可管理应用，不是系统锁屏"}else{completed=false;"本机未开启限制或权限缺失"}
-                        "resume"->{edit.remove("remote_stop");"已解除远程暂停；原有规则仍有效"}
+                        "resume"->{edit.remove("remote_stop");"已解除指令暂停；已同步或本机设置的规则仍有效"}
                         "extend"->if(live){val n=args.getInt("minutes");addGrant(n,null,false,n*60000L);"设备额度增加 $n 分钟，授权有效期 $n 分钟"}else{completed=false;"本机未开启限制或权限缺失"}
                         "release_app"->if(live){addGrant(0,args.getString("pkg"),true,1800000);"已解除该应用的单独规则 30 分钟；设备级规则仍有效"}else{completed=false;"本机未开启限制或权限缺失"}
                         "sync"->"已载入策略 v${p.getInt("remote_version",0)}"
@@ -153,6 +160,10 @@ class DeviceSync(private val app:TimeApp) {
                     }
                     known=JSONObject().put("at",serverEstimate).put("status",if(completed)"executed" else "failed").put("result",result)
                     check(edit.putString(key,known.toString()).commit())
+                } else {
+                    // A failed SharedPreferences commit may still update process-local memory.
+                    // Force a new disk write before acknowledging that an existing effect survived.
+                    check(p.edit().putString("cmd_durable_checkpoint",java.util.UUID.randomUUID().toString()).commit())
                 }
                 try{ack(known.getString("status"),known.getString("result"))}catch(e:ApiFailure){if(e.code!=409)throw e}
             }

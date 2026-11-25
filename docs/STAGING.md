@@ -10,7 +10,7 @@
 
 ## 设备验证顺序
 
-1. 用 `adb install -r time-budget-0.1.1-debug.apk` 安装（仅限同签名测试更新；不要卸载带用户数据的既有安装），打开「时光预算」。验证拒绝权限不会显示假零值，系统授权后回到应用能重新采集；分别检查设备活跃、应用前台、亮屏三种口径。
+1. 用 `adb install -r time-budget-0.1.2-debug.apk` 安装（仅限同签名测试更新；不要卸载带用户数据的既有安装），打开「时光预算」。验证拒绝权限不会显示假零值，系统授权后回到应用能重新采集；分别检查设备活跃、应用前台、亮屏三种口径。
 2. 手动在两款非系统应用各停留一段可计时的时间，锁屏一次，重开应用后核对榜单、小时分布和历史；若宿主支持分屏，同一时段设备累计不能变成两应用之和。真实数据有系统事件延迟，不要求秒值完全等于秒表。
 3. 对测试应用设置短日限额，在设备端明确启用限制并手动授予无障碍。超过限额时应看到原因和剩余额度；检查系统设置、拨号和桌面能进入。为目标应用增加 15 分钟，检查只改该应用的额度，再单独检查 30 分钟解除及到期恢复（按真实计时，不修改系统时钟冒充通过）。
 4. 关掉 Wi‑Fi 和移动数据，重复本地规则触发；分别正常结束应用进程、重启并解锁后，再进已限制的测试应用和历史页，确认规则及历史仍在。分别撤销、恢复使用情况与无障碍权限，记录实际提示、限制状态和恢复时间。
@@ -24,3 +24,7 @@
 3. 验证同一设备的两个路径：先使用手动 REST 同步确认基线；再等待设备注册 FCM token，发只含 `type=sync` 的测试提示，分别核对服务端接受、设备收到/安排同步、设备从 REST 获取策略或指令、持久化与返回回执。发送服务接受不代表设备送达，更不代表执行。测试完成撤销测试设备令牌及不再使用的 FCM 凭证，按授权清理独立测试资源。
 
 官方参考：[Cloudflare Workers 额度](https://developers.cloudflare.com/workers/platform/pricing/) · [D1 额度](https://developers.cloudflare.com/d1/platform/pricing/) · [FCM 费用](https://firebase.google.com/products/cloud-messaging) · [FCM HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)。
+
+### 不依赖云账号的安装冒烟
+
+已有本项目专用 GitHub 仓库时，可在 Actions 手动运行 `Android emulator smoke`；它在带 KVM 的临时 Android 35 模拟器上安装、启动、检查真实的权限缺失提示，并在结束应用进程后再次检查。也可用已启动的专用模拟器直接运行 `ANDROID_SERIAL=emulator-5554 bash android/scripts/emulator-smoke.sh`。它不会代用户授予权限，也不替代获得授权后的限制、整机重启或 FCM 验收。需有可用的仓库和 runner 配额。留存 `android-emulator-evidence` 中的 XML、截图和日志。

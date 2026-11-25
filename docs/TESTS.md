@@ -55,3 +55,17 @@ Android 总计 10/10 JVM 单测通过，`assembleDebug` 与 `lintDebug` 通过�
 3. 官方 emulator 35.4.9.0 归档通过 SHA-256 校验并解包，也在兼容性检查失败；其日志将核心数输出为 `requires 1 ... only 2 available`，与现场 `nproc=1` 不一致，不用该字符串倒推机器配置。三次均未启动 Android。ADB 未列出设备，未执行 APK 安装；没有 Android 截图、权限行为、前台拦截、通话白名单、重启或离线实测。
 
 本地 HTTPS 证书只在 Chromium 测试里忽略证书错误，没有放宽 APK 信任策略。未改用户云资源，没有产生付费承诺。当前第一验收阻塞是可启动的 AVD 或已授权设备；真实 FCM 另需授权的独立 Firebase 与 Worker/D1 配置。可在设备上先测纯本地功能，不依赖公网。
+
+## 0.1.2 · 统计、离线规则和指令续验（2026-11-25）
+
+| 阶段 | 本轮文件 | 已完成与待做 |
+|---|---|---|
+| 0 · 环境 | 无 | 续接 `8e4e5b3` 的独立本地工程，无远端。当前环境仍为单核、无 KVM、ADB 无设备；没有重复之前失败的启动尝试。 |
+| 1 · 统计 | `UsageStore.kt`、`Usage.kt`、`ResilienceTest.kt`、`docs/PRIVACY.md` | 检测同一开机内的较大调钟。向前跳过不确定区间，向后不重放已提交区间。时钟差值测试通过；系统真实事件覆盖、OEM 和跨时区实机表现仍待验证。 |
+| 2 · 限制 | `LimitService.kt`、`ResilienceTest.kt` | 单次采集失败时继续使用已持久化的额度和定时规则，不补假数据；权限撤销仍退出覆盖层。启用已同步策略的暂停截止时间。JVM 验证纯规则判定，Android 服务和覆盖层未作设备验证。 |
+| 3 · 指令 | `Sync.kt`、`CommandClock.kt`、`ResilienceTest.kt` | 在送达确认前及本地写入前检查期限；按单调时间保守估算服务器时间。已有本地回执不重放副作用，重试回执前确认本地状态可写盘。期限测试及 8 项 Worker/D1 集成通过。Android 真实网络抖动中的持久化及回执仍待实机。 |
+| 4 · Web | 无界面改动 | TypeScript、Astro 构建与 390px / 1280px Chromium 本地 HTTPS 烟测重新通过。配对、D1 数据、策略和命令状态通过；命令由测试客户端回执。 |
+| 5 · 联调 | `.github/workflows/android-runtime.yml`、`android/scripts/emulator-smoke.sh`、`docs/STAGING.md` | 已准备 KVM runner 上的安装、首启、权限缺失和进程重启烟测；YAML 可解析，shell 语法检查通过，工作流尚无运行结果。真机两端、真实 FCM、整机重启、断网及授权状态切换未验收。 |
+| 6 · 交付 | `.gitignore`、`README.md`、`android/app/build.gradle.kts`、`docs/TESTS.md` | Android 10+ Debug APK 版本 0.1.2 / code 3；13/13 JVM 单测、构建、Lint（0 错误、11 警告）及 APK v2 签名验证通过。Worker dry-run 通过。不等于正式发行、远端部署或设备验收。 |
+
+下一步先在本项目专用仓库运行 CI，或使用获准的 Android 10+ 测试设备做本机验收。首启烟测不自动授予设备权限，不能替代系统设置里的权限、分屏、离线限制、整机重启及紧急入口验收；公网指令与真实 FCM 另需获准的隔离 Worker/D1 和 Firebase 项目。无推送、部署或付费操作。
