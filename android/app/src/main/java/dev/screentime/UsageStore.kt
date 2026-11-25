@@ -56,9 +56,10 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
         fun encode(s: State) = Cursor(1, s.at, boot, elapsed, zone.id,
             JSONArray().apply { s.resumed.forEach { put(JSONArray().put(it.first).put(it.second)) } }.toString(), s.screen, s.unlocked)
         if (!permitted()) {
+            // A permission gap is not evidence of zero usage. Keep the last successful
+            // watermark so still-retained UsageEvents can be collected after access returns.
             keyguardSample = null
             screenSample = null
-            dao.saveCursor(encode(State(maxOf(end, old?.at ?: end))))
             return@withTransaction false
         }
         if (!context.getSystemService(UserManager::class.java).isUserUnlocked) {
