@@ -20,10 +20,15 @@ def function(path, name):
 
 
 class RuntimeHelpers(unittest.TestCase):
-    def test_accessibility_reset_has_no_empty_remote_argument(self):
+    def test_accessibility_setup_matches_working_probe_and_logs_state(self):
         source = CONTROLS.read_text()
-        self.assertNotIn('enabled_accessibility_services ""', source)
-        self.assertIn('settings delete secure enabled_accessibility_services', source)
+        self.assertIn('settings put secure enabled_accessibility_services "$service"', source)
+        self.assertIn('settings put secure accessibility_enabled 1', source)
+        setup = source.split('retry accessibility_service_bound', 1)[0]
+        self.assertNotIn('settings put secure accessibility_enabled 0', setup)
+        self.assertNotIn('settings delete secure enabled_accessibility_services', setup)
+        self.assertIn('settings get secure enabled_accessibility_services', source)
+        self.assertIn('settings get secure accessibility_enabled', source)
 
     def test_overlay_formats_and_invalid_evidence(self):
         helper = function(CONTROLS, 'window_state')

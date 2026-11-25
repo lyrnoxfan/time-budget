@@ -18,7 +18,10 @@ retry() {
   adb shell cmd appops get --user 0 "$pkg" GET_USAGE_STATS || true
   adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumed' || true
   adb shell dumpsys window windows | grep -Ei 'screentime|accessibility_overlay' || true
-  adb shell dumpsys accessibility | grep -Ei 'bound services:|mBoundServices' || true
+  adb shell dumpsys accessibility | grep -Ei 'bound services:|enabled services:|binding services:|crashed services:|mBoundServices' || true
+  echo "enabled_accessibility_services=$(adb shell settings get secure enabled_accessibility_services | tr -d '\r')"
+  echo "accessibility_enabled=$(adb shell settings get secure accessibility_enabled | tr -d '\r')"
+  adb logcat -d -b system -s AccessibilityManagerService:V AccessibilityServiceConnection:V | tail -80 || true
   adb shell dumpsys connectivity | grep -F 'Active default network:' || true
   if adb shell uiautomator dump /sdcard/time-budget-failure.xml >/dev/null 2>&1; then
     adb pull /sdcard/time-budget-failure.xml "$out/$name.xml" >/dev/null || true
@@ -90,8 +93,9 @@ adb shell -T "run-as $pkg sh -c 'cat > shared_prefs/local-controls.xml'" <<XML
 <map><boolean name="enabled" value="true" /><string name="policy">{"rules":[{"id":"ci-scheduled","pkg":"$fixture","period":"DAY","from":0,"until":1439},{"id":"ci-midnight","pkg":"$fixture","period":"DAY","from":1439,"until":1}]} </string></map>
 XML
 show_app
-adb shell settings delete secure enabled_accessibility_services >/dev/null
-adb shell settings put secure accessibility_enabled 0
+# Keep the setup identical to the REST probe's known-good path. The prior
+# off/delete/re-enable sequence may race Android's accessibility settings
+# observer; the failed run showed the enabled component list ended up empty.
 adb shell settings put secure enabled_accessibility_services "$service"
 adb shell settings put secure accessibility_enabled 1
 retry accessibility_service_bound bound
