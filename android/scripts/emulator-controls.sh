@@ -123,6 +123,10 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 retry accessibility_rebound_after_reboot bound
 retry offline_after_reboot assert_offline
+# Ensure a real foreground transition after boot. Android may restore the prior
+# activity, so am start on that same resumed fixture need not emit a new event.
+adb shell input keyevent HOME
+retry launcher_exempt_after_reboot exempt_foreground "${home%%/*}"
 show_fixture
 retry persisted_restriction_after_offline_reboot overlay
 adb shell cmd appops set --user 0 "$pkg" GET_USAGE_STATS ignore
