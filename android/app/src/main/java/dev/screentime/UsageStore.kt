@@ -1,6 +1,7 @@
 package dev.screentime
 
 import android.app.AppOpsManager
+import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -39,6 +40,8 @@ data class LimitRecord(@PrimaryKey val id:String,val at:Long,val pkg:String,val 
 abstract class UsageDb : RoomDatabase() { abstract fun usage(): UsageDao }
 
 class UsageRepository(private val context: Context, private val db: UsageDb) {
+    // Protected by Room's serialized transactions. A pending sample is not usage data.
+    private var keyguardSample: Event? = null
     fun permitted(): Boolean = context.getSystemService(AppOpsManager::class.java)
         .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
     suspend fun collect(): Boolean = db.withTransaction {
@@ -51,12 +54,17 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
         fun encode(s: State) = Cursor(1, s.at, boot, elapsed, zone.id,
             JSONArray().apply { s.resumed.forEach { put(JSONArray().put(it.first).put(it.second)) } }.toString(), s.screen, s.unlocked)
         if (!permitted()) {
+            keyguardSample = null
             dao.saveCursor(encode(State(maxOf(end, old?.at ?: end))))
             return@withTransaction false
         }
-        if (!context.getSystemService(UserManager::class.java).isUserUnlocked) return@withTransaction false
+        if (!context.getSystemService(UserManager::class.java).isUserUnlocked) {
+            keyguardSample = null
+            return@withTransaction false
+        }
         // Retain the old watermark on a backwards clock jump to avoid replaying committed events.
         if (old != null && end <= old.at) {
+            keyguardSample = null
             if (old.screen != null || old.unlocked != null || old.resumed != "[]") dao.saveCursor(encode(State(old.at)))
             return@withTransaction false
         }
@@ -74,6 +82,7 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
             (0 until a.length()).map { a.getJSONArray(it).let { row -> row.getString(0) to row.getString(1) } }.toSet()
         }, old.screen, old.unlocked)
         if (jump) {
+            keyguardSample = null
             dao.saveCursor(encode(State(end)))
             return@withTransaction false
         }
@@ -95,14 +104,28 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
             input += Event(event.timeStamp, signal, event.packageName.orEmpty(), event.className.orEmpty())
         }
         if (!permitted()) {
+            keyguardSample = null
             dao.saveCursor(encode(State(end)))
             return@withTransaction false
         }
+        // A device without a visible keyguard can omit KEYGUARD_HIDDEN entirely.
+        // Wait until a live sample is behind the event watermark; never backfill
+        // elapsed time before a known state, or use a sample from a discontinuity.
+        val sample = keyguardSample?.takeIf { continuous && it.at >= start }
+        if (sample != null && sample.at < end && initial.unlocked == null) input += sample
         val projection = Usage.project(initial, end, zone, input)
+        val nextSample = if (projection.state.unlocked != null) null
+            else sample?.takeIf { it.at >= end } ?: runCatching {
+                val keyguard = context.getSystemService(KeyguardManager::class.java)
+                // Don't persist a negative sample: a device with missing events still
+                // needs another chance to establish a genuinely unlocked state.
+                if (keyguard.isKeyguardLocked) null else Event(System.currentTimeMillis(), Signal.KEYGUARD_SAMPLE_UNLOCKED)
+            }.getOrNull()
         for ((k,v) in projection.buckets) {
             if (dao.seed(Slice(k.day, k.hour, k.pkg, v.ms, v.entries)) == -1L) dao.add(k.day,k.hour,k.pkg,v.ms,v.entries)
         }
         dao.saveCursor(encode(projection.state))
+        keyguardSample = nextSample
         true
     }
     suspend fun read(first: LocalDate, last: LocalDate) = db.usage().read(first.toString(), last.toString())

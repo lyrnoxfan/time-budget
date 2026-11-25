@@ -6,7 +6,7 @@ import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 import java.time.DayOfWeek
 
-enum class Signal { RESUME, PAUSE, STOP, SCREEN_ON, SCREEN_OFF, LOCK, UNLOCK, RESET }
+enum class Signal { RESUME, PAUSE, STOP, SCREEN_ON, SCREEN_OFF, LOCK, UNLOCK, KEYGUARD_SAMPLE_UNLOCKED, RESET }
 data class Event(val at: Long, val signal: Signal, val pkg: String = "", val activity: String = "")
 data class State(val at: Long, val resumed: Set<Pair<String, String>> = emptySet(), val screen: Boolean? = null, val unlocked: Boolean? = null)
 data class Bucket(val day: String, val hour: Int, val pkg: String)
@@ -64,6 +64,9 @@ object Usage {
                 Signal.SCREEN_OFF -> s.copy(screen = false)
                 Signal.LOCK -> s.copy(unlocked = false)
                 Signal.UNLOCK -> s.copy(unlocked = true)
+                // A live sample starts coverage at the observed instant, not before it.
+                // Historical Android events take precedence whenever they already established state.
+                Signal.KEYGUARD_SAMPLE_UNLOCKED -> if (s.unlocked == null) s.copy(unlocked = true) else s
                 Signal.RESET -> State(e.at)
             }
         }

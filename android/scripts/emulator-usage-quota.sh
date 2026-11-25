@@ -9,6 +9,24 @@ fixture=dev.screentime.quotafixture
 out=android-emulator-evidence/quota
 mkdir -p "$out"
 trap 'adb logcat -d -b crash > "$out/crashes.log" || true' EXIT
+keyguard_mode=${2:-disabled}
+case "$keyguard_mode" in
+  disabled)
+    # Fresh boot avoids a known unlock carried forward from an earlier test.
+    adb shell locksettings set-disabled true | tee "$out/keyguard-setup.log"
+    adb reboot
+    timeout 180s adb wait-for-device
+    for _ in {1..45}; do
+      boot=$(adb shell getprop sys.boot_completed | tr -d '\r')
+      [[ $boot == 1 ]] && break
+      sleep 2
+    done
+    [[ $boot == 1 ]]
+    adb shell dumpsys usagestats > "$out/before-keyguard.txt"
+    ;;
+  swipe) ;;
+  *) exit 2 ;;
+esac
 check_overlay() {
   adb shell dumpsys window windows | python3 -c 'import re,sys; s=sys.stdin.read(); w=re.split(r"\n\s*Window #\d+ ",s); assert len(w)>1; found=any("dev.screentime" in b and "ACCESSIBILITY_OVERLAY" in b and "mHasSurface=true" in b for b in w[1:]); sys.exit(found != (sys.argv[1]=="present"))' "$1"
 }
@@ -41,31 +59,38 @@ done
 grep -m1 -E '^[[:space:]]*Bound services:\{' <<< "$dump" | grep -qF 'Service[label=时光预算限制服务,'
 # The CI image may ship with its swipe lock screen disabled. Opt this disposable
 # emulator into normal keyguard transitions; do not inject UsageEvents or seed Room.
-adb shell locksettings set-disabled false | tee "$out/keyguard-setup.log"
-adb shell settings --user 0 put secure lock_screen_lock_after_timeout 0
-adb shell dumpsys usagestats > "$out/before-keyguard.txt"
-adb shell input keyevent KEYCODE_SLEEP
-sleep 3
-adb shell input keyevent KEYCODE_WAKEUP
-sleep 2
-adb shell wm dismiss-keyguard
-hidden_before=$(grep -c 'type=KEYGUARD_HIDDEN ' "$out/before-keyguard.txt" || true)
-for _ in {1..10}; do
-  adb shell dumpsys usagestats > "$out/after-keyguard.txt"
-  hidden_after=$(grep -c 'type=KEYGUARD_HIDDEN ' "$out/after-keyguard.txt" || true)
-  (( hidden_after > hidden_before )) && break
-  sleep 1
-done
-for signal in KEYGUARD_SHOWN KEYGUARD_HIDDEN; do
-  before=$(grep -c "type=$signal " "$out/before-keyguard.txt" || true)
-  after=$(grep -c "type=$signal " "$out/after-keyguard.txt" || true)
-  if (( after <= before )); then
-    echo "Fixture precondition failed: no new $signal event (before=$before, after=$after)"
-    adb shell dumpsys window policy | grep -Ei 'keyguard|showing|occluded' | tail -35 || true
-    exit 1
-  fi
-  echo "PASS fresh $signal event (before=$before, after=$after)"
-done
+if [[ $keyguard_mode == swipe ]]; then
+  adb shell locksettings set-disabled false | tee "$out/keyguard-setup.log"
+  adb shell settings --user 0 put secure lock_screen_lock_after_timeout 0
+  adb shell dumpsys usagestats > "$out/before-keyguard.txt"
+  adb shell input keyevent KEYCODE_SLEEP
+  sleep 3
+  adb shell input keyevent KEYCODE_WAKEUP
+  sleep 2
+  adb shell wm dismiss-keyguard
+  hidden_before=$(grep -c 'type=KEYGUARD_HIDDEN ' "$out/before-keyguard.txt" || true)
+  for _ in {1..10}; do
+    adb shell dumpsys usagestats > "$out/after-keyguard.txt"
+    hidden_after=$(grep -c 'type=KEYGUARD_HIDDEN ' "$out/after-keyguard.txt" || true)
+    (( hidden_after > hidden_before )) && break
+    sleep 1
+  done
+  for signal in KEYGUARD_SHOWN KEYGUARD_HIDDEN; do
+    before=$(grep -c "type=$signal " "$out/before-keyguard.txt" || true)
+    after=$(grep -c "type=$signal " "$out/after-keyguard.txt" || true)
+    if (( after <= before )); then
+      echo "Fixture precondition failed: no new $signal event (before=$before, after=$after)"
+      adb shell dumpsys window policy | grep -Ei 'keyguard|showing|occluded' | tail -35 || true
+      exit 1
+    fi
+    echo "PASS fresh $signal event (before=$before, after=$after)"
+  done
+else
+  adb shell input keyevent KEYCODE_WAKEUP
+  # MainActivity earlier sampled the unlocked state; leave time for the
+  # normal lag watermark before the fixture's foreground entry.
+  sleep 5
+fi
 adb shell am start -W -n "$fixture/.FixtureActivity" | tee "$out/fixture-start.txt"
 grep -q '^Status: ok' "$out/fixture-start.txt"
 sleep 40
@@ -77,6 +102,15 @@ for _ in {1..34}; do
 done
 if [[ ${blocked:-false} != true ]]; then
   adb shell dumpsys usagestats | grep -E 'SCREEN_INTERACTIVE|KEYGUARD_HIDDEN|dev.screentime.quotafixture' | tail -35 || true
+fi
+if [[ $keyguard_mode == disabled ]]; then
+  adb shell dumpsys usagestats > "$out/after-keyguard.txt"
+  for signal in KEYGUARD_SHOWN KEYGUARD_HIDDEN; do
+    before=$(grep -c "type=$signal " "$out/before-keyguard.txt" || true)
+    after=$(grep -c "type=$signal " "$out/after-keyguard.txt" || true)
+    [[ $after == "$before" ]] || { echo "Unexpected $signal event in disabled-keyguard scenario"; exit 1; }
+  done
+  echo 'PASS no keyguard events occurred during the fresh-boot quota scenario'
 fi
 # Freeze DB/WAL for a consistent read-only snapshot.
 adb shell am force-stop "$pkg"

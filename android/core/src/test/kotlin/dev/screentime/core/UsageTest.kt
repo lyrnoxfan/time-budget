@@ -32,6 +32,21 @@ class UsageTest {
         assertEquals(10L,first.buckets.getValue(key).ms+next.buckets.getValue(key).ms)
         assertEquals(20L,first.buckets.getValue(key.copy(pkg=Usage.SCREEN)).ms+next.buckets.getValue(key.copy(pkg=Usage.SCREEN)).ms)
     }
+    @Test fun liveKeyguardSampleNeverBackfillsAndLaterLockStillStopsUsage() {
+        val initial = State(0, setOf("app" to "Activity"), screen = true)
+        val events = listOf(Event(70, Signal.KEYGUARD_SAMPLE_UNLOCKED), Event(80, Signal.LOCK))
+        val p = Usage.project(initial, 100, utc, events)
+        val key = Bucket("1970-01-01", 0, "app")
+        assertEquals(Measure(10, 0), p.buckets[key])
+        assertEquals(100L, p.buckets.getValue(key.copy(pkg = Usage.SCREEN)).ms)
+        assertEquals(30L, p.buckets.getValue(key.copy(pkg = Usage.COVERAGE)).ms)
+    }
+    @Test fun realLockIsNeverOverriddenByAKeyguardFallbackSample() {
+        val initial = State(0, setOf("app" to "Activity"), screen = true)
+        val events = listOf(Event(10,Signal.LOCK), Event(10,Signal.KEYGUARD_SAMPLE_UNLOCKED), Event(50,Signal.UNLOCK))
+        val p = Usage.project(initial, 100, utc, events)
+        assertEquals(50L, p.buckets.getValue(Bucket("1970-01-01", 0, "app")).ms)
+    }
     @Test fun duplicateResumeAndStopDoNotDoubleCount() {
         val p=Usage.project(State(0,screen=true,unlocked=true),50,utc,listOf(Event(10,Signal.RESUME,"a","One"),Event(10,Signal.RESUME,"a","One"),Event(30,Signal.PAUSE,"a","One"),Event(40,Signal.STOP,"a","One")))
         assertEquals(Measure(20,1),p.buckets.getValue(Bucket("1970-01-01",0,"a")))
