@@ -34,3 +34,11 @@ JSON；写入带 `Content-Type: application/json`。所有响应 `Cache-Control:
 `from`/`until` 为当地日内分钟（半开区间）；跨午夜的星期按时段起始日；`date` 可额外限定匹配日。用量快照为 `{day, deviceMs, screenMs, coverageMs, hours, apps}`；`hours` 必须是 24 个毫秒值且总和等于设备使用时长；`apps` 元素为 `{pkg,label,ms,entries}`。单个应用区间允许与其他应用重叠，设备时长不叠加。
 
 命令 `stop` 添加一小时可撤销的限制状态，`resume` 清除这次远程暂停但不删除规则，`extend` 为设备用量上限追加 15 / 30 / 60 分钟（有效期同长），`release_app` 暂时解除该应用专属规则 30 分钟（不解除设备级规则），`sync` 更新策略版本。命令过期前没有设备回执，不会变成“已执行”。`executed` 对限制操作表示手机完成本地持久化；不保证当前前台窗口被挡住。`limit_displayed` 是另外的设备事件。
+
+
+## 应用目录与历史用量
+
+- 设备凭证：`POST /api/v1/devices/{id}/apps` 上传当前可启动应用快照 `{apps:[{pkg,label}]}`；每次同步替换当前目录，最多 1000 项。
+- 主控会话：`GET /api/v1/devices/{id}/apps` 返回该设备最近同步的应用目录；账号/设备权限与用量接口一致。目录与历史用量标签分开保存，卸载应用不会改写历史记录。
+- 主控历史：`GET /api/v1/devices/{id}/usage?from=YYYY-MM-DD&to=YYYY-MM-DD` 支持最多 92 天日期跨度；较早历史需分段查询。只能返回服务端已收到并保留的天记录。
+- Android 同步会回补本机 Room 中仍保留的历史日期；首次安装之前、系统 UsageEvents 已清除且未落入 Room 的时段无法恢复，不会伪造为零或估算值。

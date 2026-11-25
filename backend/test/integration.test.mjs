@@ -18,7 +18,7 @@ async function pair(actor,name){const {payload:{code}}=await req('devices/pair-c
 before(async()=>{
  const b=await build({entryPoints:['src/index.ts'],bundle:true,format:'esm',write:false});
  mf=new Miniflare({script:b.outputFiles[0].text,modules:true,compatibilityDate:'2025-11-18',d1Databases:['DB'],bindings:{AUTH_PEPPER:'test-only-string-at-least-32-characters'}});
- const db=await mf.getD1Database('DB');const sql=await readFile('migrations/0001_initial.sql','utf8');for(const line of sql.trim().split('\n'))await db.exec(line);
+ const db=await mf.getD1Database('DB');for(const migration of ['0001_initial.sql','0002_device_app_catalog.sql']){const sql=await readFile(`migrations/${migration}`,'utf8');for(const line of sql.trim().split('\n'))await db.exec(line);}
  alice=await register('alice');bob=await register('bob');phone=await pair(alice,'Alice phone');phone2=await pair(alice,'Alice secondary');
 });
 after(async()=>{await mf?.dispose();});
@@ -65,6 +65,11 @@ test('usage snapshots replace by revision and stale retries never add usage',asy
  function body(revision,ms,pkg){return {revision,snapshots:[{day,deviceMs:ms,screenMs:6000,coverageMs:8000,hours:[ms,...Array(23).fill(0)],apps:[{pkg,label:'Fixture',ms,entries:1}]}]};}
  for(const v of [body(2,2000,'dev.old.app'),body(3,3000,'dev.new.app'),body(2,2000,'dev.old.app'),body(3,3000,'dev.new.app')])await req(d,{method:'POST',actor:phone,body:v});
  const {payload:q}=await req(d+`?from=${day}&to=${day}`,{actor:alice});assert.equal(q.days[0].device_ms,3000);assert.deepEqual(q.apps.map(x=>x.pkg),['dev.new.app']);
+ const catalog=`devices/${phone.id}/apps`;
+ await req(catalog,{method:'POST',actor:phone,body:{apps:[{pkg:'dev.launcher.app',label:'启动器应用'}]}});
+ assert.deepEqual((await req(catalog,{actor:alice})).payload,[{pkg:'dev.launcher.app',label:'启动器应用'}]);
+ await req(catalog,{actor:bob,status:404});
+ await req(catalog,{method:'POST',actor:phone,body:{apps:[{pkg:'bad package',label:'invalid'}]},status:400});
  await req(d+`?from=${day}&to=${day}`,{actor:bob,status:404});
 });
 test('unbind invalidates device credential and changing password invalidates sessions',async()=>{

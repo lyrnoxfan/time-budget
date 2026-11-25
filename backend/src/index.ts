@@ -136,6 +136,16 @@ export default {async fetch(req:Request,env:Env,ctx:ExecutionContext):Promise<Re
    const result=await stmt('UPDATE devices SET seen=?,applied=?,usage_access=?,accessibility=?,restriction=?,push=?,zone=? WHERE id=? AND revoked IS NULL AND ? <= (SELECT COALESCE(MAX(version),0) FROM policies WHERE device_id=?)',now,p.applied,Number(p.usageAccess),Number(p.accessibility),p.restriction,p.push,p.zone,id,p.applied,id).run();
    if(!result.meta.changes)return fail(409,'version_unknown');return ok({serverNow:now});
   }
+  if(section==='apps'&&method==='POST') {
+   await device(id);
+   const p=await read(req,z.object({apps:z.array(z.object({pkg:S.pkg,label:S.text(160)}).strict()).max(1000)}).strict().refine(x=>new Set(x.apps.map(a=>a.pkg)).size===x.apps.length));
+   await db.batch([stmt('DELETE FROM device_app_catalog WHERE device_id=?',id),...p.apps.flatMap(a=>[stmt('INSERT INTO device_app_catalog(device_id,pkg,label) VALUES (?,?,?)',id,a.pkg,a.label),stmt('INSERT INTO device_apps(device_id,pkg,label) VALUES (?,?,?) ON CONFLICT(device_id,pkg) DO UPDATE SET label=excluded.label',id,a.pkg,a.label)])]);
+   return ok({accepted:true,count:p.apps.length});
+  }
+  if(section==='apps'&&method==='GET') {
+   const a=await user();await owned(id,a.id);
+   return ok((await stmt('SELECT pkg,label FROM device_app_catalog WHERE device_id=? ORDER BY label COLLATE NOCASE,pkg',id).all()).results);
+  }
   if(section==='usage'&&method==='POST') {
    await device(id);
    const p=await read(req,z.object({revision:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),snapshots:z.array(S.snapshot).min(1).max(7)}).strict().refine(x=>new Set(x.snapshots.map(s=>s.day)).size===x.snapshots.length));

@@ -183,8 +183,10 @@ class DeviceSync(private val app:TimeApp) {
                 }
                 val launcher=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 val labels=app.packageManager.queryIntentActivities(launcher,0).associate{ it.activityInfo.packageName to it.loadLabel(app.packageManager).toString().take(160) }
+                labels.entries.toList().chunked(250).forEach { batch -> post("apps",JSONObject().put("apps",JSONArray(batch.map { (pkg,label) -> JSONObject().put("pkg",pkg).put("label",label) }))) }
                 val synced=p.getString("remote_usage_day",null)?.let {runCatching{LocalDate.parse(it)}.getOrNull()}
-                val first= minOf(synced?:now.minusDays(89), now.minusDays(2)).coerceAtLeast(now.minusDays(89))
+                val retained=dao.oldestDay()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                val first= minOf(retained ?: synced ?: now.minusDays(89), now.minusDays(2))
                 val rows=app.usage.read(first,now).groupBy{it.day}
                 for(chunk in rows.entries.chunked(7)) {
                     val a=JSONArray()

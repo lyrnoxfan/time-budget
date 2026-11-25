@@ -10,7 +10,7 @@ const b = await build({entryPoints:['src/index.ts'], bundle:true, format:'esm', 
 const mf = new Miniflare({script:b.outputFiles[0].text, modules:true, compatibilityDate:'2025-11-24',
   d1Databases:['DB'], bindings:{AUTH_PEPPER:randomBytes(32).toString('hex')}});
 const db = await mf.getD1Database('DB');
-for (const line of (await readFile('migrations/0001_initial.sql','utf8')).trim().split('\n')) await db.exec(line);
+for (const migration of ['0001_initial.sql','0002_device_app_catalog.sql']) for (const line of (await readFile(`migrations/${migration}`,'utf8')).trim().split('\n')) await db.exec(line);
 const origin='https://127.0.0.1:9443';
 const server = createServer({cert:await readFile(dir+'/server.pem'), key:await readFile(dir+'/server.key')}, async (req,res) => {
   try {
