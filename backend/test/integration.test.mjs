@@ -67,7 +67,10 @@ test('usage snapshots replace by revision and stale retries never add usage',asy
  const {payload:q}=await req(d+`?from=${day}&to=${day}`,{actor:alice});assert.equal(q.days[0].device_ms,3000);assert.deepEqual(q.apps.map(x=>x.pkg),['dev.new.app']);
  const catalog=`devices/${phone.id}/apps`;
  await req(catalog,{method:'POST',actor:phone,body:{apps:[{pkg:'dev.launcher.app',label:'启动器应用'}]}});
- assert.deepEqual((await req(catalog,{actor:alice})).payload,[{pkg:'dev.launcher.app',label:'启动器应用'}]);
+ await req(catalog,{method:'POST',actor:phone,body:{replace:false,apps:[{pkg:'dev.launcher.second',label:'第二个应用'}]}});
+ assert.deepEqual((await req(catalog,{actor:alice})).payload,[{pkg:'dev.launcher.app',label:'启动器应用'},{pkg:'dev.launcher.second',label:'第二个应用'}]);
+ await req(catalog,{method:'POST',actor:phone,body:{apps:[{pkg:'dev.launcher.second',label:'第二个应用'}]}});
+ assert.deepEqual((await req(catalog,{actor:alice})).payload,[{pkg:'dev.launcher.second',label:'第二个应用'}]);
  await req(catalog,{actor:bob,status:404});
  await req(catalog,{method:'POST',actor:phone,body:{apps:[{pkg:'bad package',label:'invalid'}]},status:400});
  await req(d+`?from=${day}&to=${day}`,{actor:bob,status:404});

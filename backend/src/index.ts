@@ -138,8 +138,8 @@ export default {async fetch(req:Request,env:Env,ctx:ExecutionContext):Promise<Re
   }
   if(section==='apps'&&method==='POST') {
    await device(id);
-   const p=await read(req,z.object({apps:z.array(z.object({pkg:S.pkg,label:S.text(160)}).strict()).max(1000)}).strict().refine(x=>new Set(x.apps.map(a=>a.pkg)).size===x.apps.length));
-   await db.batch([stmt('DELETE FROM device_app_catalog WHERE device_id=?',id),...p.apps.flatMap(a=>[stmt('INSERT INTO device_app_catalog(device_id,pkg,label) VALUES (?,?,?)',id,a.pkg,a.label),stmt('INSERT INTO device_apps(device_id,pkg,label) VALUES (?,?,?) ON CONFLICT(device_id,pkg) DO UPDATE SET label=excluded.label',id,a.pkg,a.label)])]);
+   const p=await read(req,z.object({apps:z.array(z.object({pkg:S.pkg,label:S.text(160)}).strict()).max(1000),replace:z.boolean().default(true)}).strict().refine(x=>new Set(x.apps.map(a=>a.pkg)).size===x.apps.length));
+   await db.batch([...(p.replace?[stmt('DELETE FROM device_app_catalog WHERE device_id=?',id)]:[]),...p.apps.flatMap(a=>[stmt('INSERT INTO device_app_catalog(device_id,pkg,label) VALUES (?,?,?) ON CONFLICT(device_id,pkg) DO UPDATE SET label=excluded.label',id,a.pkg,a.label),stmt('INSERT INTO device_apps(device_id,pkg,label) VALUES (?,?,?) ON CONFLICT(device_id,pkg) DO UPDATE SET label=excluded.label',id,a.pkg,a.label)])]);
    return ok({accepted:true,count:p.apps.length});
   }
   if(section==='apps'&&method==='GET') {

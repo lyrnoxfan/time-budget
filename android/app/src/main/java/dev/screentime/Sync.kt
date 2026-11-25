@@ -183,7 +183,7 @@ class DeviceSync(private val app:TimeApp) {
                 }
                 val launcher=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 val labels=app.packageManager.queryIntentActivities(launcher,0).associate{ it.activityInfo.packageName to it.loadLabel(app.packageManager).toString().take(160) }
-                labels.entries.toList().chunked(250).forEach { batch -> post("apps",JSONObject().put("apps",JSONArray(batch.map { (pkg,label) -> JSONObject().put("pkg",pkg).put("label",label) }))) }
+                labels.entries.toList().chunked(250).ifEmpty { listOf(emptyList()) }.forEachIndexed { index,batch -> post("apps",JSONObject().put("replace",index==0).put("apps",JSONArray(batch.map { (pkg,label) -> JSONObject().put("pkg",pkg).put("label",label) }))) }
                 val synced=p.getString("remote_usage_day",null)?.let {runCatching{LocalDate.parse(it)}.getOrNull()}
                 val retained=dao.oldestDay()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 val first= minOf(retained ?: synced ?: now.minusDays(89), now.minusDays(2))

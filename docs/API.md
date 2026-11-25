@@ -38,7 +38,7 @@ JSON；写入带 `Content-Type: application/json`。所有响应 `Cache-Control:
 
 ## 应用目录与历史用量
 
-- 设备凭证：`POST /api/v1/devices/{id}/apps` 上传当前可启动应用快照 `{apps:[{pkg,label}]}`；每次同步替换当前目录，最多 1000 项。
+- 设备凭证：`POST /api/v1/devices/{id}/apps` 上传当前可启动应用目录 `{apps:[{pkg,label}],replace?:boolean}`；默认 replace=true 替换当前目录，后续分批用 replace=false 合并，最多 1000 项/请求。
 - 主控会话：`GET /api/v1/devices/{id}/apps` 返回该设备最近同步的应用目录；账号/设备权限与用量接口一致。目录与历史用量标签分开保存，卸载应用不会改写历史记录。
 - 主控历史：`GET /api/v1/devices/{id}/usage?from=YYYY-MM-DD&to=YYYY-MM-DD` 支持最多 92 天日期跨度；较早历史需分段查询。只能返回服务端已收到并保留的天记录。
 - Android 同步会回补本机 Room 中仍保留的历史日期；首次安装之前、系统 UsageEvents 已清除且未落入 Room 的时段无法恢复；权限缺失期间不再推进本机采集水位，恢复权限后尝试读取仍保留的最近 24 小时事件。超出系统保留范围或已清除的事件无法恢复，不会伪造为零或估算值。
