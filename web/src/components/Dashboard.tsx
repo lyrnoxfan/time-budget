@@ -49,7 +49,7 @@ export default function Dashboard(){
     if(tab==='usage'){
      const span=(Date.parse(historyTo+'T00:00:00Z')-Date.parse(historyFrom+'T00:00:00Z'))/86400000;const [series,ranking,pol,log,appList]=await Promise.all([api<Usage>(`devices/${selected}/usage?from=${[trendFirst,week,month].sort()[0]}&to=${today}`),api<Usage>(`devices/${selected}/usage?from=${first}&to=${today}`),api<{version:number,policy:Policy}>(`devices/${selected}/policy`),api<Log[]>(`devices/${selected}/logs`),api<AppChoice[]>(`devices/${selected}/apps`)]);const history=span>=0&&span<=92?await api<Usage>(`devices/${selected}/usage?from=${historyFrom}&to=${historyTo}`):null;if(live){setHistoryRows(history);setApps(appList);setData(series);setRank(ranking.apps);setVersion(pol.version);setPolicy(pol.policy);setLogs(log);}
     }else if(tab==='rules'&&kick){const [p,appList]=await Promise.all([api<{version:number,policy:Policy}>(`devices/${selected}/policy`),api<AppChoice[]>(`devices/${selected}/apps`)]);if(live){setVersion(p.version);setPolicy(p.policy);setApps(appList);}}
-    else if(tab==='control'){const [cmd,log]=await Promise.all([api<Command[]>(`devices/${selected}/commands`),api<Log[]>(`devices/${selected}/logs`)]);if(live){setCommands(cmd);setLogs(log);}}
+    else if(tab==='control'){const [cmd,log,appList]=await Promise.all([api<Command[]>(`devices/${selected}/commands`),api<Log[]>(`devices/${selected}/logs`),api<AppChoice[]>(`devices/${selected}/apps`)]);if(live){setCommands(cmd);setLogs(log);setApps(appList);}}
    }catch(e){if(live)setError(errorText(e));}
   }
   pull(true);const timer=setInterval(()=>pull(false),15000);return()=>{live=false;clearInterval(timer);};
