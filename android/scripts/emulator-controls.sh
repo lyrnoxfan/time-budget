@@ -22,7 +22,7 @@ retry() {
   adb shell dumpsys connectivity | grep -F 'Active default network:' || true
   if adb shell uiautomator dump /sdcard/time-budget-failure.xml >/dev/null 2>&1; then
     adb pull /sdcard/time-budget-failure.xml "$out/$name.xml" >/dev/null || true
-    python3 -c 'import sys, xml.etree.ElementTree as E; print("Fixture UI texts:", [n.get("text") for n in E.parse(sys.argv[1]).iter("node") if n.get("package") == "dev.screentime" and n.get("text")][:30])' "$out/$name.xml" || true
+    python3 -c 'import sys, xml.etree.ElementTree as E; nodes=list(E.parse(sys.argv[1]).iter("node")); print("UI packages:", sorted({n.get("package", "") for n in nodes})); print("App UI texts:", [n.get("text") for n in nodes if n.get("package") == "dev.screentime" and n.get("text")][:30])' "$out/$name.xml" || true
   fi
   return 1
 }
@@ -30,7 +30,12 @@ show_app() { adb shell am start -W -n "$pkg/.MainActivity" >/dev/null; }
 show_settings() { adb shell am start -W -a android.settings.SETTINGS >/dev/null; }
 usage_mode() { adb shell cmd appops get --user 0 "$pkg" GET_USAGE_STATS | tr -d '\r' | grep -E "^[[:space:]]*GET_USAGE_STATS: $1([;[:space:]]|$)" >/dev/null; }
 show_fixture() { adb shell am start -W -n "$fixture/.FixtureActivity" >/dev/null; }
-missing_usage() { adb shell uiautomator dump /sdcard/time-budget-controls.xml >/dev/null 2>&1 && adb shell cat /sdcard/time-budget-controls.xml | grep -F '当前没有使用情况访问权限' >/dev/null; }
+app_focused() { adb shell dumpsys window | grep -E 'mCurrentFocus=.*dev[.]screentime/dev[.]screentime[.]MainActivity' >/dev/null; }
+missing_usage() {
+  local xml
+  xml=$(adb shell uiautomator dump /sdcard/time-budget-controls.xml 2>/dev/null && adb shell cat /sdcard/time-budget-controls.xml) || return 1
+  [[ "$xml" == *时光预算* && "$xml" == *当前没有使用情况访问权限* ]]
+}
 ready_usage() {
   local xml
   xml=$(adb shell uiautomator dump /sdcard/time-budget-controls.xml 2>/dev/null && adb shell cat /sdcard/time-budget-controls.xml) || return 1
@@ -121,7 +126,12 @@ retry persisted_restriction_after_offline_reboot overlay
 adb shell cmd appops set --user 0 "$pkg" GET_USAGE_STATS ignore
 retry usage_appop_revoked usage_mode ignore
 retry usage_revocation_removes_overlay exempt_foreground "$fixture"
+# AppOps and overlay disappearance do not guarantee the app window has focused.
+# Bring the test device to an interactive, unlocked state and assert current focus.
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
 show_app
+retry app_focused_after_usage_revocation app_focused
 retry usage_revocation_visible missing_usage
 show_settings
 retry settings_foreground_before_usage_restore foreground com.android.settings

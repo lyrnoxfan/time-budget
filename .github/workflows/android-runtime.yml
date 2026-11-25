@@ -45,8 +45,7 @@ jobs:
           disable-linux-hw-accel: false
           script: |
             export ANDROID_SERIAL=emulator-${EMULATOR_PORT:-5554}
-            bash android/scripts/emulator-smoke.sh && bash android/scripts/emulator-controls.sh "$RUNNER_TEMP/time-budget-fixture/fixture.apk"
-            bash android/scripts/ci/run-emulator-rest.sh
+            bash android/scripts/ci/run-emulator-scenarios.sh
       - name: Upload smoke evidence (optional storage)
         id: upload_evidence
         if: always()
