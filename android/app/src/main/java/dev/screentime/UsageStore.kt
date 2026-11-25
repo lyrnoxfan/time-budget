@@ -1,0 +1,121 @@
+package dev.screentime
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.os.Process
+import android.os.SystemClock
+import android.os.UserManager
+import android.provider.Settings
+import androidx.room.*
+import androidx.work.*
+import dev.screentime.core.*
+import org.json.JSONArray
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+
+@Entity(primaryKeys = ["day", "hour", "pkg"])
+data class Slice(val day: String, val hour: Int, val pkg: String, val ms: Long, val entries: Int)
+@Entity
+data class Cursor(@PrimaryKey val id: Int = 1, val at: Long, val boot: Int, val elapsed: Long, val zone: String, val resumed: String, val screen: Boolean?, val unlocked: Boolean?)
+@Entity(indices=[Index(value=["at"])])
+data class LimitRecord(@PrimaryKey val id:String,val at:Long,val pkg:String,val reason:String)
+@Dao interface UsageDao {
+    @Insert suspend fun addLimit(record:LimitRecord)
+    @Query("SELECT * FROM LimitRecord ORDER BY at LIMIT 50") suspend fun pendingLimits():List<LimitRecord>
+    @Query("DELETE FROM LimitRecord WHERE id IN (:ids)") suspend fun deleteLimits(ids:List<String>)
+    @Query("DELETE FROM LimitRecord WHERE at < :before") suspend fun expireLimits(before:Long)
+    @Query("SELECT * FROM Cursor WHERE id = 1") suspend fun cursor(): Cursor?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveCursor(row: Cursor)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun seed(row: Slice): Long
+    @Query("UPDATE Slice SET ms=ms+:ms, entries=entries+:entries WHERE day=:day AND hour=:hour AND pkg=:pkg")
+    suspend fun add(day: String, hour: Int, pkg: String, ms: Long, entries: Int)
+    @Query("SELECT * FROM Slice WHERE day BETWEEN :first AND :last ORDER BY day, hour, pkg")
+    suspend fun read(first: String, last: String): List<Slice>
+}
+@Database(entities = [Slice::class, Cursor::class, LimitRecord::class], version = 1, exportSchema = true)
+abstract class UsageDb : RoomDatabase() { abstract fun usage(): UsageDao }
+
+class UsageRepository(private val context: Context, private val db: UsageDb) {
+    fun permitted(): Boolean = context.getSystemService(AppOpsManager::class.java)
+        .unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
+    suspend fun collect(): Boolean = db.withTransaction {
+        val dao = db.usage()
+        val end = System.currentTimeMillis() - 3_000
+        val elapsed = SystemClock.elapsedRealtime()
+        val zone = ZoneId.systemDefault()
+        val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        val old = dao.cursor()
+        fun encode(s: State) = Cursor(1, s.at, boot, elapsed, zone.id,
+            JSONArray().apply { s.resumed.forEach { put(JSONArray().put(it.first).put(it.second)) } }.toString(), s.screen, s.unlocked)
+        if (!permitted()) {
+            dao.saveCursor(encode(State(maxOf(end, old?.at ?: end))))
+            return@withTransaction false
+        }
+        if (!context.getSystemService(UserManager::class.java).isUserUnlocked) return@withTransaction false
+        // Retain the old watermark on a backwards clock jump to avoid replaying committed events.
+        if (old != null && end <= old.at) {
+            if (old.screen != null || old.unlocked != null || old.resumed != "[]") dao.saveCursor(encode(State(old.at)))
+            return@withTransaction false
+        }
+        val maxLookback = TimeUnit.HOURS.toMillis(24)
+        val start = when {
+            old == null -> maxOf(end - elapsed + 3_000, end - maxLookback)
+            old.boot != boot || old.elapsed > elapsed -> maxOf(old.at, end - elapsed + 3_000, end - maxLookback)
+            else -> maxOf(old.at, end - maxLookback)
+        }.coerceAtMost(end)
+        val continuous = old != null && boot >= 0 && old.boot == boot && old.elapsed <= elapsed && old.at == start &&
+            kotlin.math.abs((end-old.at) - (elapsed-old.elapsed)) < 30_000
+        val initial = if (!continuous || old == null) State(start) else State(start, JSONArray(old.resumed).let { a ->
+            (0 until a.length()).map { a.getJSONArray(it).let { row -> row.getString(0) to row.getString(1) } }.toSet()
+        }, old.screen, old.unlocked)
+        val stream = context.getSystemService(UsageStatsManager::class.java).queryEvents(start, end) ?: return@withTransaction false
+        val input = mutableListOf<Event>()
+        val event = UsageEvents.Event()
+        while (stream.hasNextEvent() && stream.getNextEvent(event)) {
+            val signal = when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> Signal.RESUME
+                UsageEvents.Event.ACTIVITY_PAUSED -> Signal.PAUSE
+                UsageEvents.Event.ACTIVITY_STOPPED -> Signal.STOP
+                UsageEvents.Event.SCREEN_INTERACTIVE -> Signal.SCREEN_ON
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> Signal.SCREEN_OFF
+                UsageEvents.Event.KEYGUARD_SHOWN -> Signal.LOCK
+                UsageEvents.Event.KEYGUARD_HIDDEN -> Signal.UNLOCK
+                UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> Signal.RESET
+                else -> continue
+            }
+            input += Event(event.timeStamp, signal, event.packageName.orEmpty(), event.className.orEmpty())
+        }
+        if (!permitted()) {
+            dao.saveCursor(encode(State(end)))
+            return@withTransaction false
+        }
+        val projection = Usage.project(initial, end, zone, input)
+        for ((k,v) in projection.buckets) {
+            if (dao.seed(Slice(k.day, k.hour, k.pkg, v.ms, v.entries)) == -1L) dao.add(k.day,k.hour,k.pkg,v.ms,v.entries)
+        }
+        dao.saveCursor(encode(projection.state))
+        true
+    }
+    suspend fun read(first: LocalDate, last: LocalDate) = db.usage().read(first.toString(), last.toString())
+}
+
+class TimeApp : android.app.Application() {
+    val db by lazy { Room.databaseBuilder(this, UsageDb::class.java, "time.db").build() }
+    val usage by lazy { UsageRepository(this, db) }
+    override fun onCreate() {
+        super.onCreate()
+        if (DeviceSync(this).paired()) { enableFirebase(this); startSync(this) }
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("usage-snapshot", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<SnapshotWorker>(15, TimeUnit.MINUTES).build())
+    }
+}
+class SnapshotWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = try {
+        (applicationContext as TimeApp).usage.collect(); Result.success()
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+      catch (e: SecurityException) { Result.success() }
+      catch (e: Exception) { Result.retry() }
+}

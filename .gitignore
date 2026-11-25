@@ -1,0 +1,17 @@
+.gradle/
+**/__pycache__/
+**/dist/
+**/.astro/
+**/.wrangler/
+**/build/
+local.properties
+node_modules/
+.wrangler/
+.dev.vars
+!backend/.dev.vars.example
+.env*
+*.keystore
+*.apk
+delivery/
+*-smoke.png
+*.log

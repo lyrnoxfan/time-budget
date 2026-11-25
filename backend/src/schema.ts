@@ -1,0 +1,13 @@
+import { z } from 'zod';
+export const text=(max=100)=>z.string().trim().min(1).max(max);
+export const email=z.string().trim().email().max(254).transform(x=>x.toLowerCase());
+export const password=z.string().min(12).max(128);
+export const pkg=z.string().max(255).regex(/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)*$/);
+export const day=z.string().regex(/^20\d{2}-\d{2}-\d{2}$/).refine(s=>{const d=new Date(s);return Number.isFinite(d.valueOf())&&d.toISOString().slice(0,10)===s;});
+export const id=z.string().uuid();
+const minute=z.number().int().min(0).max(1439);
+export const policy=z.object({rules:z.array(z.object({id,textLabel:text(60).optional(),pkg:pkg.nullable(),period:z.enum(['DAY','WEEK','MONTH']),limitMinutes:z.number().int().min(1).max(44640).nullable(),enabled:z.boolean(),days:z.array(z.number().int().min(1).max(7)).max(7).optional(),from:minute.optional(),until:minute.optional(),date:day.optional()}).strict().refine(x=>(x.from===undefined)===(x.until===undefined)&&x.from!==x.until||x.from===undefined&&x.until===undefined&&x.limitMinutes!==null)).max(256),whitelist:z.array(pkg).max(200)}).strict().refine(x=>new Set(x.rules.map(r=>r.id)).size===x.rules.length);
+export const ack=z.object({status:z.enum(['delivered','executed','failed']),result:text(240).optional()}).strict();
+export const command=z.object({requestId:id,kind:z.enum(['stop','resume','extend','release_app','sync']),minutes:z.union([z.literal(15),z.literal(30),z.literal(60)]).optional(),pkg:pkg.optional()}).strict().refine(x=>x.kind==='extend'? x.minutes!==undefined&&x.pkg===undefined : x.kind==='release_app'? x.pkg!==undefined&&x.minutes===undefined : x.pkg===undefined&&x.minutes===undefined);
+const ms=z.number().int().min(0).max(172800000);
+export const snapshot=z.object({day,deviceMs:ms,screenMs:ms.nullable(),coverageMs:ms,hours:z.array(ms).length(24), apps:z.array(z.object({pkg,label:text(160),ms,entries:z.number().int().min(0).max(100000)})).max(180)}).strict().refine(x=>x.deviceMs===x.hours.reduce((a,b)=>a+b,0)&&x.deviceMs<=x.coverageMs&&(x.screenMs===null||x.deviceMs<=x.screenMs)&&new Set(x.apps.map(a=>a.pkg)).size===x.apps.length);

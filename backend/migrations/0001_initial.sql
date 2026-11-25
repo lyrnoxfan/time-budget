@@ -1,0 +1,15 @@
+CREATE TABLE users(id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL, salt TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE sessions(token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+CREATE INDEX sessions_owner ON sessions(user_id);
+CREATE TABLE auth_limits(key TEXT NOT NULL, window INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(key,window));
+CREATE TABLE pair_codes(code TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL, used INTEGER);
+CREATE TABLE devices(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, token TEXT NOT NULL UNIQUE, name TEXT NOT NULL, model TEXT NOT NULL, android TEXT NOT NULL, seen INTEGER, applied INTEGER NOT NULL DEFAULT 0, usage_access INTEGER NOT NULL DEFAULT 0, accessibility INTEGER NOT NULL DEFAULT 0, restriction TEXT NOT NULL DEFAULT 'unknown', zone TEXT, push TEXT, revoked INTEGER);
+CREATE INDEX devices_owner ON devices(user_id,revoked);
+CREATE TABLE policies(device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE, version INTEGER NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(device_id,version));
+CREATE TABLE device_apps(device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE, pkg TEXT NOT NULL, label TEXT NOT NULL, PRIMARY KEY(device_id,pkg));
+CREATE TABLE usage_daily(device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE, day TEXT NOT NULL, device_ms INTEGER NOT NULL, screen_ms INTEGER, coverage_ms INTEGER NOT NULL, hours TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(device_id,day));
+CREATE TABLE usage_app_daily(device_id TEXT NOT NULL, day TEXT NOT NULL, pkg TEXT NOT NULL, ms INTEGER NOT NULL, entries INTEGER NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(device_id,day,pkg), FOREIGN KEY(device_id,day) REFERENCES usage_daily(device_id,day) ON DELETE CASCADE);
+CREATE TABLE commands(id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE, request_id TEXT NOT NULL, kind TEXT NOT NULL, args TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','delivered','executed','failed','expired')), result TEXT, updated INTEGER NOT NULL, UNIQUE(device_id,request_id));
+CREATE INDEX commands_queue ON commands(device_id,status,expires);
+CREATE TABLE enforcement_logs(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, device_id TEXT, action TEXT NOT NULL, created INTEGER NOT NULL, details TEXT);
+CREATE INDEX logs_device ON enforcement_logs(user_id,device_id,created);

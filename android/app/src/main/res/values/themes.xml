@@ -1,0 +1,1 @@
+<resources><style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:windowLightStatusBar">true</item><item name="android:windowActionModeOverlay">true</item></style><string name="limits_description">仅依据前台应用包名执行你在本机允许的限制。不会读取窗口内容、输入或截图。可随时在设置中关闭。</string></resources>

@@ -1,0 +1,39 @@
+package dev.screentime.core
+import java.time.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class UsageTest {
+    private val utc = ZoneId.of("UTC")
+    private fun ms(text: String) = Instant.parse(text).toEpochMilli()
+    @Test fun overlappingWindowsCountDeviceOnce() {
+        val p = Usage.project(State(0, screen=true, unlocked=true), 5000, utc, listOf(Event(1000, Signal.RESUME,"a","One"), Event(1500, Signal.RESUME,"a","Two"), Event(2000, Signal.RESUME,"b","One"), Event(3000, Signal.PAUSE,"a","One")))
+        fun get(pkg: String) = p.buckets.getValue(Bucket("1970-01-01",0,pkg))
+        assertEquals(4000L,get(Usage.DEVICE).ms); assertEquals(4000L,get("a").ms); assertEquals(3000L,get("b").ms); assertEquals(1,get("a").entries)
+    }
+    @Test fun slicesAcrossWeekMonthAndMidnight() {
+        val t=ms("2025-08-31T23:59:30Z")
+        val p=Usage.project(State(t,setOf("a" to "One"),true,true),t+60_000,utc,emptyList())
+        assertEquals(30_000L,p.buckets.getValue(Bucket("2025-08-31",23,"a")).ms)
+        assertEquals(30_000L,p.buckets.getValue(Bucket("2025-09-01",0,"a")).ms)
+        val day=LocalDate.parse("2025-09-01")
+        assertEquals(day,periodStart(day,Period.WEEK)); assertEquals(day,periodStart(day.plusDays(8),Period.MONTH)); assertEquals(day.minusDays(7),periodStart(day.minusDays(1),Period.WEEK))
+    }
+    @Test fun repeatedFallHourAddsBothPhysicalHours() {
+        val t=ms("2025-11-02T05:00:00Z")
+        val p=Usage.project(State(t,setOf("a" to "One"),true,true),t+7_200_000,ZoneId.of("America/New_York"),emptyList())
+        assertEquals(7_200_000L,p.buckets.getValue(Bucket("2025-11-02",1,"a")).ms)
+    }
+    @Test fun cursorDoesNotRecountAndMissingStateDoesNotFabricateUsage() {
+        val events=listOf(Event(0,Signal.RESUME,"a","One"), Event(10,Signal.SCREEN_ON), Event(20,Signal.UNLOCK),Event(30,Signal.SCREEN_OFF))
+        val first=Usage.project(State(0),25,utc,events)
+        val next=Usage.project(first.state,35,utc,events)
+        val key=Bucket("1970-01-01",0,Usage.DEVICE)
+        assertEquals(10L,first.buckets.getValue(key).ms+next.buckets.getValue(key).ms)
+        assertEquals(20L,first.buckets.getValue(key.copy(pkg=Usage.SCREEN)).ms+next.buckets.getValue(key.copy(pkg=Usage.SCREEN)).ms)
+    }
+    @Test fun duplicateResumeAndStopDoNotDoubleCount() {
+        val p=Usage.project(State(0,screen=true,unlocked=true),50,utc,listOf(Event(10,Signal.RESUME,"a","One"),Event(10,Signal.RESUME,"a","One"),Event(30,Signal.PAUSE,"a","One"),Event(40,Signal.STOP,"a","One")))
+        assertEquals(Measure(20,1),p.buckets.getValue(Bucket("1970-01-01",0,"a")))
+    }
+}

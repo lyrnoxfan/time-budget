@@ -1,0 +1,25 @@
+package dev.screentime.core
+import java.time.ZonedDateTime
+import org.junit.Assert.*
+import org.junit.Test
+class PolicyTest {
+    private val mon = ZonedDateTime.parse("2026-11-23T23:50:00Z")
+    @Test fun appAndDeviceLimitsAnyWins() {
+        val rule = Rule("weekly", null, Period.WEEK, 120)
+        val policy = Policy(listOf(Rule("a","example",Period.DAY, 4), rule), setOf("phone"),null)
+        fun used(pkg: String?, period: Period) = if(pkg == null && period == Period.WEEK) 120*60_000L else 0
+        assertNotNull(PolicyEngine.decide("example",mon,policy,emptyList(),::used))
+        assertNull(PolicyEngine.decide("phone",mon,policy,emptyList(),::used))
+    }
+    @Test fun extensionExpiresAndScopeIsExact() {
+        val p=Policy(listOf(Rule("a","example",Period.MONTH,5)),emptySet(),null)
+        val extra=Grant("one","example",mon.plusMinutes(1).toInstant().toEpochMilli(),15)
+        assertNull(PolicyEngine.decide("example",mon,p,listOf(extra)) {_,_->300_000})
+        assertNotNull(PolicyEngine.decide("example",mon.plusMinutes(1),p,listOf(extra)) {_,_->300_000})
+    }
+    @Test fun overnightScheduleUsesStartingWeekday() {
+        val p=Policy(listOf(Rule("night",null,Period.DAY,null,days=setOf(1),from=1380,until=60)),emptySet(),null)
+        assertNotNull(PolicyEngine.decide("app",mon.plusMinutes(45),p,emptyList()) {_,_->0})
+        assertNull(PolicyEngine.decide("app",mon.plusMinutes(75),p,emptyList()) {_,_->0})
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "time-budget-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build && node scripts/headers.mjs",
+    "dev": "astro dev",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "astro": "5.16.0",
+    "@astrojs/react": "4.4.2",
+    "react": "19.2.1",
+    "react-dom": "19.2.1",
+    "echarts": "6.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3"
+  },
+  "packageManager": "pnpm@11.9.0"
+}
