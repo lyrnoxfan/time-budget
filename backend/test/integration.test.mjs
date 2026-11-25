@@ -107,6 +107,13 @@ test('two accounts and three device tokens isolate policies, commands, usage, he
    await req(path(target)+'/'+endpoint,{actor:other,status:endpoint.startsWith('usage?')?401:404});
   await req(path(target)+'/heartbeat',{method:'POST',actor:other,body:{applied:1,usageAccess:true,accessibility:true,restriction:'rules_ready',push:null,zone:'UTC'},status:404});
  }
+ for(const [owner,target] of [[ownerA,b1],[ownerB,a1]]){
+  for(const endpoint of ['', '/policy','/commands','/logs','/usage?from=2026-11-25&to=2026-11-25'])
+   await req(path(target)+endpoint,{actor:owner,status:404});
+  await req(path(target)+'/commands',{method:'POST',actor:owner,body:{requestId:randomUUID(),kind:'stop'},status:404});
+  await req(path(target)+'/policy',{method:'PUT',actor:owner,body:{baseVersion:1,policy:{rules:[],whitelist:[]}},status:404});
+  await req(path(target),{method:'DELETE',actor:owner,status:404});
+ }
  const commandA=(await req(path(a1)+'/commands',{method:'POST',actor:ownerA,body:{requestId:randomUUID(),kind:'stop'},status:202})).payload;
  const commandB=(await req(path(b1)+'/commands',{method:'POST',actor:ownerB,body:{requestId:randomUUID(),kind:'resume'},status:202})).payload;
  assert.deepEqual((await req(path(a2)+'/commands',{actor:a2})).payload,[]);

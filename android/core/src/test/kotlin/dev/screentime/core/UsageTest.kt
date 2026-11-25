@@ -66,4 +66,20 @@ class UsageTest {
         val retry=Usage.project(p.state,120,utc,emptyList())
         assertEquals(20L,retry.buckets.getValue(Bucket("1970-01-01",0,"app")).ms)
     }
+    @Test fun springForwardHasNoInventedMissingHour() {
+        val t=ms("2026-03-08T06:30:00Z")
+        val p=Usage.project(State(t,setOf("app" to "One"),true,true),t+3_600_000,ZoneId.of("America/New_York"),emptyList())
+        assertEquals(1_800_000L,p.buckets.getValue(Bucket("2026-03-08",1,"app")).ms)
+        assertEquals(1_800_000L,p.buckets.getValue(Bucket("2026-03-08",3,"app")).ms)
+        assertNull(p.buckets[Bucket("2026-03-08",2,"app")])
+        assertEquals(3_600_000L,p.buckets.filterKeys{it.pkg==Usage.DEVICE}.values.sumOf{it.ms})
+    }
+    @Test fun zoneChangeAtCollectionBoundaryDoesNotRecountPriorInterval() {
+        val t=ms("2026-11-25T23:30:00Z")
+        val a=Usage.project(State(t,setOf("app" to "One"),true,true),t+1_800_000,utc,emptyList())
+        val b=Usage.project(a.state,t+3_600_000,ZoneId.of("Asia/Shanghai"),emptyList())
+        assertEquals(1_800_000L,a.buckets.getValue(Bucket("2026-11-25",23,"app")).ms)
+        assertEquals(1_800_000L,b.buckets.getValue(Bucket("2026-11-26",8,"app")).ms)
+        assertEquals(3_600_000L,(a.buckets.filterKeys{it.pkg==Usage.DEVICE}.values+b.buckets.filterKeys{it.pkg==Usage.DEVICE}.values).sumOf{it.ms})
+    }
 }

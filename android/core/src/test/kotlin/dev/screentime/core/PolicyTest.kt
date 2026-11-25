@@ -34,4 +34,31 @@ class PolicyTest {
         fun decide(pkg:String, device:Long) = PolicyEngine.decide(pkg,mon,p,listOf(grant)) { target,_ -> if(target==null) device else 60_000 }
         assertNull(decide("example",0)); assertNotNull(decide("other",0)); assertNotNull(decide("example",120_000))
     }
+    @Test fun allCalendarCapsAndDisabledRulesUseTheirOwnPeriod() {
+        for (period in Period.values()) {
+            val policy=Policy(listOf(Rule("cap",null,period,2)),emptySet(),null)
+            val calls=mutableListOf<Period>()
+            assertNull(PolicyEngine.decide("app",mon,policy,emptyList()) { target,p ->
+                assertNull(target); calls.add(p);119_999
+            })
+            assertEquals(listOf(period),calls)
+            assertNotNull(PolicyEngine.decide("app",mon,policy,emptyList()) { _,_ ->120_000 })
+            assertNull(PolicyEngine.decide("app",mon,policy.copy(rules=policy.rules.map{it.copy(enabled=false)}),emptyList()) { _,_ ->Long.MAX_VALUE })
+        }
+    }
+    @Test fun remoteStopExpiresExactlyAndWhitelistedSystemEntryStaysOpen() {
+        val stop=mon.plusMinutes(1).toInstant().toEpochMilli()
+        val policy=Policy(emptyList(),setOf("dialer"),stop)
+        assertNotNull(PolicyEngine.decide("app",mon,policy,emptyList()) { _,_ ->0 })
+        assertNull(PolicyEngine.decide("dialer",mon,policy,emptyList()) { _,_ ->0 })
+        assertNull(PolicyEngine.decide("app",mon.plusMinutes(1),policy,emptyList()) { _,_ ->0 })
+    }
+    @Test fun appExtensionDoesNotLiftDeviceCapAndDeviceExtensionDoesNotLiftAppCap() {
+        val grants=listOf(Grant("app-extra","app",mon.plusHours(1).toInstant().toEpochMilli(),15),
+            Grant("device-extra",null,mon.plusHours(1).toInstant().toEpochMilli(),30))
+        val both=Policy(listOf(Rule("app","app",Period.DAY,1),Rule("device",null,Period.DAY,1)),emptySet(),null)
+        assertNotNull(PolicyEngine.decide("app",mon,both,listOf(grants[0])) { _,_ ->60_000 })
+        assertNotNull(PolicyEngine.decide("app",mon,both,listOf(grants[1])) { _,_ ->60_000 })
+        assertNull(PolicyEngine.decide("app",mon,both,grants) { _,_ ->60_000 })
+    }
 }
