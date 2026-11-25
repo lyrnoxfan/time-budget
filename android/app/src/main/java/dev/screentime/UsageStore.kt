@@ -36,6 +36,7 @@ data class LimitRecord(@PrimaryKey val id:String,val at:Long,val pkg:String,val 
     suspend fun add(day: String, hour: Int, pkg: String, ms: Long, entries: Int)
     @Query("SELECT * FROM Slice WHERE day BETWEEN :first AND :last ORDER BY day, hour, pkg")
     suspend fun read(first: String, last: String): List<Slice>
+    @Query("SELECT MIN(day) FROM Slice") suspend fun oldestDay(): String?
 }
 @Database(entities = [Slice::class, Cursor::class, LimitRecord::class], version = 1, exportSchema = true)
 abstract class UsageDb : RoomDatabase() { abstract fun usage(): UsageDao }
