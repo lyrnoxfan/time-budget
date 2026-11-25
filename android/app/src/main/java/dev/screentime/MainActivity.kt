@@ -35,6 +35,10 @@ class MainActivity : ComponentActivity() {
                 var selected by remember { mutableIntStateOf(0) }
                 var offset by remember { mutableLongStateOf(0) }
                 var state by remember { mutableStateOf(UsageView()) }
+                var targetRule by remember { mutableStateOf<String?>(null) }
+                var ruleLaunch by remember { mutableIntStateOf(0) }
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                val scope = rememberCoroutineScope()
                 val end = LocalDate.now().minusDays(offset)
                 val start = periodStart(end, when(selected) { 2 -> Period.WEEK; 3 -> Period.MONTH; else -> Period.DAY })
                 LaunchedEffect(refresh, start, end) {
@@ -54,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 val rankings = rows.asSequence().filterNot { it.pkg.startsWith('@') }.groupBy { it.pkg }
                 val all = (rankings.keys + state.apps.keys).sortedByDescending { pkg -> rankings[pkg]?.sumOf { it.ms } ?: 0 }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding=PaddingValues(20.dp), verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), state = listState, contentPadding=PaddingValues(20.dp), verticalArrangement=Arrangement.spacedBy(14.dp)) {
                         item {
                             Text("时光预算", style=MaterialTheme.typography.headlineMedium)
                             Text("本机用量 · 只读取前台时长事件，不读取应用内容")
@@ -66,7 +70,7 @@ class MainActivity : ComponentActivity() {
                             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                             if (state.allowed && !state.collected) Text("本次没有完成采集，显示已有记录。")
                             TextButton(onClick = { refresh++ }) { Text("刷新") }
-                            Controls(application as TimeApp, refresh)
+                            Controls(application as TimeApp, refresh, targetRule, ruleLaunch, state.apps.mapValues { it.value.name })
                         }
                         item {
                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -107,6 +111,11 @@ class MainActivity : ComponentActivity() {
                                 Column(horizontalAlignment=Alignment.End) {
                                     Text(slices?.let { format(it.sumOf { s -> s.ms }) } ?: "暂无记录")
                                     if (slices != null) Text("前台进入 ${slices.sumOf { it.entries }} 次",style=MaterialTheme.typography.bodySmall)
+                                    if (app != null && pkg != packageName) TextButton(onClick = {
+                                        targetRule = pkg
+                                        ruleLaunch++
+                                        scope.launch { listState.scrollToItem(0) }
+                                    }) { Text("设置限额") }
                                 }
                             }
                         }

@@ -22,4 +22,16 @@ class PolicyTest {
         assertNotNull(PolicyEngine.decide("app",mon.plusMinutes(45),p,emptyList()) {_,_->0})
         assertNull(PolicyEngine.decide("app",mon.plusMinutes(75),p,emptyList()) {_,_->0})
     }
+    @Test fun specialDateOvernightCrossesMidnightButNotPreviousNight() {
+        val p=Policy(listOf(Rule("night",null,Period.DAY,null,days=setOf(1),from=1380,until=60,date="2026-11-23")),emptySet(),null)
+        for ((time, restricted) in listOf(mon.minusHours(23) to false, mon to true, mon.plusMinutes(45) to true, mon.plusMinutes(70) to false)) {
+            assertEquals(restricted, PolicyEngine.decide("app",time,p,emptyList()) {_,_->0} != null)
+        }
+    }
+    @Test fun oneAppReleaseDoesNotLiftDeviceCapOrOtherApps() {
+        val p=Policy(listOf(Rule("a","example",Period.DAY,1),Rule("b","other",Period.DAY,1),Rule("d",null,Period.WEEK,2)),emptySet(),null)
+        val grant=Grant("one","example",mon.plusMinutes(30).toInstant().toEpochMilli(),release=true)
+        fun decide(pkg:String, device:Long) = PolicyEngine.decide(pkg,mon,p,listOf(grant)) { target,_ -> if(target==null) device else 60_000 }
+        assertNull(decide("example",0)); assertNotNull(decide("other",0)); assertNotNull(decide("example",120_000))
+    }
 }

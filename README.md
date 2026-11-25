@@ -45,3 +45,7 @@ pnpm run preview:build
 如启用 FCM，确保启用了 Firebase Cloud Messaging HTTP v1 API，给专用服务账号授予发送消息所需权限，用 `pnpm exec wrangler secret put FIREBASE_SERVICE_ACCOUNT` 写入包含 `project_id`、`client_email`、`private_key` 的服务端 JSON。服务端密钥不应进入仓库、APK、日志或前端。FCM 只发送 `type=sync` 唤醒提示，不发送策略、命令、账号或应用数据。公开站点还应配置滥用防控、备份及数据保留策略；首版注册不发送邮件验证或重置链接，不把邮箱当作已验证身份。
 
 API/状态定义见 [docs/API.md](docs/API.md)，统计、权限和数据说明见 [docs/PRIVACY.md](docs/PRIVACY.md)，实际结果与待做设备验收见 [docs/TESTS.md](docs/TESTS.md)。
+
+## 0.1.1 验收入口
+
+本机统计的应用列表可直接进入指定应用的限额编辑；「本机限制」可为设备或所选应用增加额度，也可仅解除所选应用规则 30 分钟。增加额度不会自动跳过定时规则；解除 App 规则不会解除设备级暂停。报告与设备验收清单见 [docs/TESTS.md](docs/TESTS.md)；隔离发布及真实 FCM 验收见 [docs/STAGING.md](docs/STAGING.md)。

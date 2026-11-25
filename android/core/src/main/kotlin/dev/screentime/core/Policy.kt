@@ -15,21 +15,27 @@ object PolicyEngine {
         val active = overrides.filter { it.expires > epoch && (it.pkg == null || it.pkg == pkg) }
         if (policy.stopUntil?.let { it > epoch } == true && active.none { it.release && it.pkg == null }) return Decision("设备已暂停", 0, 0)
         for (rule in policy.rules) {
-            if (!rule.enabled || (rule.pkg != null && rule.pkg != pkg) || (rule.date != null && rule.date != now.toLocalDate().toString())) continue
+            if (!rule.enabled || (rule.pkg != null && rule.pkg != pkg)) continue
             val minutes = now.hour * 60 + now.minute
             val from = rule.from
             val until = rule.until
             val overnight = from != null && until != null && from > until
-            val weekday = if (overnight && minutes < until!!) now.minusDays(1).dayOfWeek.value else now.dayOfWeek.value
-            if (rule.days.isNotEmpty() && weekday !in rule.days) continue
+            val localDate = now.toLocalDate()
+            // A date-specific overnight schedule belongs to the date on which it starts.
+            val scheduleDate = if (overnight && minutes < until!!) localDate.minusDays(1) else localDate
+            val inSchedule = from != null && until != null &&
+                (if (overnight) minutes >= from || minutes < until else minutes in from until until)
+            fun applies(date: java.time.LocalDate) =
+                (rule.date == null || rule.date == date.toString()) &&
+                    (rule.days.isEmpty() || date.dayOfWeek.value in rule.days)
             if (active.any { it.release && (it.pkg == null || rule.pkg == it.pkg) }) continue
             val used = elapsed(rule.pkg, rule.period)
             val extension = active.filter { it.pkg == rule.pkg }.sumOf { it.minutes.toLong() }
-            if (rule.limitMinutes != null) {
+            if (rule.limitMinutes != null && applies(localDate)) {
                 val cap = 60_000L * (rule.limitMinutes + extension)
                 if (used >= cap) return Decision(if (rule.pkg == null) "设备用量已达上限" else "应用用量已达上限", used, 0)
             }
-            if (from != null && until != null && (if (overnight) minutes >= from || minutes < until else minutes in from until until)) {
+            if (inSchedule && applies(scheduleDate)) {
                 return Decision("当前为限制时段", used, 0)
             }
         }
