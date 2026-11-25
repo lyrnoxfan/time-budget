@@ -36,6 +36,7 @@ jobs:
           script: |
             export ANDROID_SERIAL=emulator-${EMULATOR_PORT:-5554}
             bash android/scripts/emulator-smoke.sh && bash android/scripts/emulator-controls.sh "$RUNNER_TEMP/time-budget-fixture/fixture.apk"
+            bash android/scripts/emulator-usage-quota.sh
       - name: Upload smoke evidence (optional storage)
         id: upload_evidence
         if: always()
