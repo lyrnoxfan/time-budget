@@ -39,6 +39,21 @@ with sync_playwright() as p:
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
     print('390px: registration, pairing, dashboard, real D1 data and ECharts checked')
     if len(sys.argv)>1: page.screenshot(path=sys.argv[1],full_page=True)
+    # Two device credentials in one account remain distinct in the actual UI.
+    code2=call('devices/pair-code',{})['code']
+    second=call('devices/pair',dict(code=code2,name='第二台验收设备',model='HTTPS contract fixture 2',android='10'))
+    d2='devices/'+second['id']
+    call(d2+'/usage',dict(revision=1,snapshots=[dict(day=now.date().isoformat(),deviceMs=600000,screenMs=600000,coverageMs=600000,hours=[600000]+[0]*23,apps=[dict(pkg='example.second',label='第二台样本应用',ms=600000,entries=1)])]),second['token'])
+    page.reload(wait_until='domcontentloaded')
+    selector=page.get_by_label('管理设备')
+    expect(selector.locator('option')).to_have_count(2)
+    selector.select_option(second['id'])
+    expect(page.get_by_text('第二台样本应用',exact=False)).to_be_visible()
+    expect(page.get_by_text('回归样本应用',exact=False)).to_have_count(0)
+    selector.select_option(did)
+    expect(page.get_by_text('回归样本应用',exact=False)).to_be_visible()
+    expect(page.get_by_text('第二台样本应用',exact=False)).to_have_count(0)
+    print('Two contract-device tokens: device selection renders only the selected device usage')
     page.get_by_role('button',name='时间规则',exact=True).click()
     expect(page.get_by_role('heading',name='时间规则 v0')).to_be_visible()
     page.get_by_label('上限（分钟）').fill('120')
@@ -57,3 +72,5 @@ with sync_playwright() as p:
     assert page.evaluate('document.documentElement.scrollWidth === innerWidth')
     assert not errors, errors
     print('1280px: versioned rule, queued command, contract-device ACK and command status checked')
+
+    if os.getenv('SMOKE_DESKTOP_OUTPUT'): page.screenshot(path=os.environ['SMOKE_DESKTOP_OUTPUT'],full_page=True)
