@@ -8,11 +8,11 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "astro": "5.16.0",
-    "@astrojs/react": "4.4.2",
+    "@astrojs/react": "7.1.9",
+    "astro": "7.4.13",
+    "echarts": "6.1.0",
     "react": "19.2.1",
-    "react-dom": "19.2.1",
-    "echarts": "6.0.0"
+    "react-dom": "19.2.1"
   },
   "devDependencies": {
     "@types/react": "19.2.7",

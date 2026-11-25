@@ -131,3 +131,16 @@ test('two accounts and three device tokens isolate policies, commands, usage, he
  assert.equal((await req(path(a2)+'/policy',{actor:a2})).payload.version,1);
  assert.equal((await req(path(b1)+'/policy',{actor:b1})).payload.version,1);
 });
+
+test('bounded validation rejects oversized collections and bodies without writes',async()=>{
+ const target=await pair(alice,'Validation boundary');const d=`devices/${target.id}`;
+ const rule=()=>({id:randomUUID(),pkg:null,period:'DAY',limitMinutes:120,enabled:true});
+ await req(d+'/policy',{method:'PUT',actor:alice,body:{baseVersion:0,policy:{rules:Array.from({length:257},rule),whitelist:[]}},status:400});
+ await req(d+'/policy',{method:'PUT',actor:alice,body:{baseVersion:0,policy:{rules:[],whitelist:Array(201).fill('example.app')}},status:400});
+ await req(d+'/policy',{method:'PUT',actor:alice,body:{padding:'x'.repeat(256001)},status:413});
+ const stored=(await req(d+'/policy',{actor:target})).payload;
+ assert.equal(stored.version,0);
+ assert.deepEqual(stored.policy.rules,[]);
+ await req(d+'/commands',{method:'POST',actor:alice,body:{requestId:randomUUID(),kind:'extend',minutes:16},status:400});
+ assert.deepEqual((await req(d+'/commands',{actor:target})).payload,[]);
+});
