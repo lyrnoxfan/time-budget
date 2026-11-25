@@ -34,7 +34,9 @@ read_db() {
   local dest="$out/$1"
   mkdir -p "$dest"
   adb exec-out run-as "$pkg" cat databases/time.db > "$dest/time.db"
-  if adb shell run-as "$pkg" test -f databases/time.db-wal; then
+  # API 29 run-as cannot exec a standalone `test` binary. Use Android sh's
+  # builtin and preserve the WAL containing the newly created Room schema.
+  if adb shell "run-as $pkg sh -c '[ -f databases/time.db-wal ]'"; then
     adb exec-out run-as "$pkg" cat databases/time.db-wal > "$dest/time.db-wal"
   fi
 }

@@ -90,7 +90,7 @@ adb shell -T "run-as $pkg sh -c 'cat > shared_prefs/local-controls.xml'" <<XML
 <map><boolean name="enabled" value="true" /><string name="policy">{"rules":[{"id":"ci-scheduled","pkg":"$fixture","period":"DAY","from":0,"until":1439},{"id":"ci-midnight","pkg":"$fixture","period":"DAY","from":1439,"until":1}]} </string></map>
 XML
 show_app
-adb shell settings put secure enabled_accessibility_services ""
+adb shell settings delete secure enabled_accessibility_services >/dev/null
 adb shell settings put secure accessibility_enabled 0
 adb shell settings put secure enabled_accessibility_services "$service"
 adb shell settings put secure accessibility_enabled 1
