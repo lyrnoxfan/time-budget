@@ -33,9 +33,18 @@ jobs:
           arch: x86_64
           disable-linux-hw-accel: false
           script: ANDROID_SERIAL=emulator-${EMULATOR_PORT:-5554} bash android/scripts/emulator-smoke.sh
-      - uses: actions/upload-artifact@v4
+      - name: Upload smoke evidence (optional storage)
+        id: upload_evidence
         if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
         with:
           name: android-emulator-evidence
           path: android-emulator-evidence/
-          if-no-files-found: ignore
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Report unavailable evidence download
+        if: always() && steps.upload_evidence.outcome == 'failure'
+        run: |
+          echo '::warning::Smoke evidence upload failed; see the upload step and the emulator runner log.'
+          echo 'Smoke evidence upload failed. The emulator runner log remains available; no evidence archive was delivered by this step.' >> "$GITHUB_STEP_SUMMARY"

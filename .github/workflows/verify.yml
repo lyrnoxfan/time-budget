@@ -19,11 +19,22 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - run: ./gradlew :core:test :app:assembleDebug :app:lintDebug
         working-directory: android
-      - uses: actions/upload-artifact@v4
+      - name: Record Debug APK checksum
+        run: sha256sum android/app/build/outputs/apk/debug/app-debug.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload Debug APK (optional storage)
+        id: upload_apk
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
         with:
           name: android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 7
+      - name: Report unavailable APK download
+        if: steps.upload_apk.outcome == 'failure'
+        run: |
+          echo '::warning::Debug APK upload failed; see the upload step. The CI APK is not available from this run.'
+          echo 'Debug APK upload failed. The build and checks are separate from artifact delivery.' >> "$GITHUB_STEP_SUMMARY"
   worker-web:
     runs-on: ubuntu-latest
     env:
