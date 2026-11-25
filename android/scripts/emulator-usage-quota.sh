@@ -5,7 +5,7 @@ set -euo pipefail
 [[ ${CI:-} == true && ${GITHUB_ACTIONS:-} == true && ${ANDROID_SERIAL:-} =~ ^emulator-[0-9]+$ ]]
 [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
 pkg=dev.screentime
-fixture=dev.screentime.fixture
+fixture=dev.screentime.quotafixture
 out=android-emulator-evidence/quota
 mkdir -p "$out"
 trap 'adb logcat -d -b crash > "$out/crashes.log" || true' EXIT
@@ -20,6 +20,7 @@ read_db() {
     adb exec-out run-as "$pkg" cat databases/time.db-wal > "$dest/time.db-wal"
   fi
 }
+adb install "${1:?quota fixture APK required}"
 adb shell pm clear "$pkg" | grep -Fx Success
 adb shell am start -W -n "$pkg/.MainActivity" >/dev/null
 adb shell cmd appops set --user 0 "$pkg" GET_USAGE_STATS allow
@@ -52,7 +53,7 @@ for _ in {1..34}; do
   sleep 3
 done
 if [[ ${blocked:-false} != true ]]; then
-  adb shell dumpsys usagestats | grep -E 'SCREEN_INTERACTIVE|KEYGUARD_HIDDEN|dev.screentime.fixture' | tail -35 || true
+  adb shell dumpsys usagestats | grep -E 'SCREEN_INTERACTIVE|KEYGUARD_HIDDEN|dev.screentime.quotafixture' | tail -35 || true
 fi
 # Freeze DB/WAL for a consistent read-only snapshot.
 adb shell am force-stop "$pkg"
@@ -62,7 +63,7 @@ import sqlite3, sys
 from pathlib import Path
 p = Path(sys.argv[1]) / 'before' / 'time.db'
 with sqlite3.connect(p) as db:
-    print('Room slice and entries:', db.execute("SELECT coalesce(sum(ms),0),coalesce(sum(entries),0) FROM Slice WHERE pkg='dev.screentime.fixture'").fetchone())
+    print('Room slice and entries:', db.execute("SELECT coalesce(sum(ms),0),coalesce(sum(entries),0) FROM Slice WHERE pkg='dev.screentime.quotafixture'").fetchone())
     print('Room cursor:', db.execute('SELECT at,boot,screen,unlocked FROM Cursor').fetchone())
 PY
 [[ ${blocked:-false} == true ]]
@@ -77,7 +78,7 @@ from pathlib import Path
 base = Path(sys.argv[1])
 def rows(tag):
     with sqlite3.connect(base / tag / 'time.db') as db:
-        return {(day, h): (ms, n) for day,h,ms,n in db.execute("SELECT day,hour,ms,entries FROM Slice WHERE pkg='dev.screentime.fixture'")}
+        return {(day, h): (ms, n) for day,h,ms,n in db.execute("SELECT day,hour,ms,entries FROM Slice WHERE pkg='dev.screentime.quotafixture'")}
 a,b=rows('before'),rows('reopened')
 ms=sum(t[0] for t in a.values())
 assert 60_000 <= ms <= 130_000, (ms, a)

@@ -36,6 +36,7 @@ jobs:
         working-directory: backend
       - run: bash android/scripts/ci/build-rest-probe.sh "$RUNNER_TEMP/time-budget-rest"
       - run: bash android/scripts/build-emulator-fixture.sh "$RUNNER_TEMP/time-budget-fixture"
+      - run: bash android/scripts/build-emulator-fixture.sh "$RUNNER_TEMP/time-budget-quota-fixture" dev.screentime.quotafixture
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
@@ -45,12 +46,7 @@ jobs:
           script: |
             export ANDROID_SERIAL=emulator-${EMULATOR_PORT:-5554}
             bash android/scripts/emulator-smoke.sh && bash android/scripts/emulator-controls.sh "$RUNNER_TEMP/time-budget-fixture/fixture.apk"
-            quota=0
-            bash android/scripts/emulator-usage-quota.sh || quota=$?
-            (cd backend && exec node test/isolated-emulator-server.mjs "$RUNNER_TEMP/time-budget-rest") > "$RUNNER_TEMP/time-budget-rest/server.log" 2>&1 &
-            server=$!
-            trap 'kill "$server" 2>/dev/null || true; cat "$RUNNER_TEMP/time-budget-rest/server.log"' EXIT
-            python3 android/scripts/ci/emulator-rest.py "$RUNNER_TEMP/time-budget-rest" && test "$quota" = 0
+            bash android/scripts/ci/run-emulator-rest.sh
       - name: Upload smoke evidence (optional storage)
         id: upload_evidence
         if: always()

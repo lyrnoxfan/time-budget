@@ -2,7 +2,7 @@ import datetime, json, os, re, ssl, subprocess, sys, time, urllib.error, urllib.
 from pathlib import Path
 
 pkg = 'dev.screentime'
-fixture = 'dev.screentime.fixture'
+fixture = 'dev.screentime.quotafixture'
 
 def adb(*args):
     # Do not echo adb args on failure; instrumentation inputs include disposable pairing codes.
