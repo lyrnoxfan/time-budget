@@ -2,6 +2,7 @@ name = "time-budget"
 send_metrics = false
 main = "src/index.ts"
 compatibility_date = "2025-11-24"
+routes = [{ pattern = "time-budget.lyrnox.com", custom_domain = true }]
 [assets]
 directory = "../web/dist"
 run_worker_first = ["/api/*"]
