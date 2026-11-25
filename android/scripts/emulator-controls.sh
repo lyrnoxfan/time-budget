@@ -11,8 +11,24 @@ out=${2:-android-emulator-evidence}
 mkdir -p "$out"
 exec > >(tee "$out/controls.log") 2>&1
 trap 'adb logcat -d -b crash > "$out/controls-crash.log" || true' EXIT
-retry() { local name=$1; shift; for _ in {1..24}; do if "$@"; then echo "PASS $name"; return 0; fi; sleep 2; done; echo "FAIL $name"; adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumed' || true; adb shell dumpsys window windows | grep -Ei 'screentime|accessibility_overlay' || true; return 1; }
+retry() {
+  local name=$1; shift
+  for _ in {1..24}; do if "$@"; then echo "PASS $name"; return 0; fi; sleep 2; done
+  echo "FAIL $name"
+  adb shell cmd appops get --user 0 "$pkg" GET_USAGE_STATS || true
+  adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumed' || true
+  adb shell dumpsys window windows | grep -Ei 'screentime|accessibility_overlay' || true
+  adb shell dumpsys accessibility | grep -Ei 'bound services:|mBoundServices' || true
+  adb shell dumpsys connectivity | grep -F 'Active default network:' || true
+  if adb shell uiautomator dump /sdcard/time-budget-failure.xml >/dev/null 2>&1; then
+    adb pull /sdcard/time-budget-failure.xml "$out/$name.xml" >/dev/null || true
+    python3 -c 'import sys, xml.etree.ElementTree as E; print("Fixture UI texts:", [n.get("text") for n in E.parse(sys.argv[1]).iter("node") if n.get("package") == "dev.screentime" and n.get("text")][:30])' "$out/$name.xml" || true
+  fi
+  return 1
+}
 show_app() { adb shell am start -W -n "$pkg/.MainActivity" >/dev/null; }
+show_settings() { adb shell am start -W -a android.settings.SETTINGS >/dev/null; }
+usage_mode() { adb shell cmd appops get --user 0 "$pkg" GET_USAGE_STATS | tr -d '\r' | grep -E "^[[:space:]]*GET_USAGE_STATS: $1([;[:space:]]|$)" >/dev/null; }
 show_fixture() { adb shell am start -W -n "$fixture/.FixtureActivity" >/dev/null; }
 missing_usage() { adb shell uiautomator dump /sdcard/time-budget-controls.xml >/dev/null 2>&1 && adb shell cat /sdcard/time-budget-controls.xml | grep -F '当前没有使用情况访问权限' >/dev/null; }
 ready_usage() {
@@ -44,7 +60,12 @@ assert_offline() {
 }
 
 adb install "${1:?fixture APK required}"
-adb shell cmd appops set "$pkg" GET_USAGE_STATS allow
+# Smoke ends with MainActivity already resumed. Move away first so returning
+# after the AppOps change exercises the same refresh as returning from Settings.
+show_settings
+retry settings_foreground_before_usage_grant foreground com.android.settings
+adb shell cmd appops set --user 0 "$pkg" GET_USAGE_STATS allow
+retry usage_appop_allowed usage_mode allow
 show_app
 retry usage_grant_visible ready_usage
 adb shell am force-stop "$pkg"
@@ -60,7 +81,7 @@ retry accessibility_service_bound bound
 show_fixture
 retry restricted_app_overlay overlay
 adb exec-out screencap -p > "$out/restricted.png"
-adb shell am start -W -a android.settings.SETTINGS >/dev/null
+show_settings
 retry system_settings_exempt exempt_foreground com.android.settings
 show_fixture
 retry restricted_after_return overlay
@@ -87,11 +108,15 @@ retry accessibility_rebound_after_reboot bound
 retry offline_after_reboot assert_offline
 show_fixture
 retry persisted_restriction_after_offline_reboot overlay
-adb shell cmd appops set "$pkg" GET_USAGE_STATS ignore
+adb shell cmd appops set --user 0 "$pkg" GET_USAGE_STATS ignore
+retry usage_appop_revoked usage_mode ignore
 retry usage_revocation_removes_overlay exempt_foreground "$fixture"
 show_app
 retry usage_revocation_visible missing_usage
-adb shell cmd appops set "$pkg" GET_USAGE_STATS allow
+show_settings
+retry settings_foreground_before_usage_restore foreground com.android.settings
+adb shell cmd appops set --user 0 "$pkg" GET_USAGE_STATS allow
+retry usage_appop_restored usage_mode allow
 show_app
 retry usage_restoration_visible ready_usage
 show_fixture
