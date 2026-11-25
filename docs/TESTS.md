@@ -69,3 +69,10 @@ Android 总计 10/10 JVM 单测通过，`assembleDebug` 与 `lintDebug` 通过�
 | 6 · 交付 | `.gitignore`、`README.md`、`android/app/build.gradle.kts`、`docs/TESTS.md` | Android 10+ Debug APK 版本 0.1.2 / code 3；13/13 JVM 单测、构建、Lint（0 错误、11 警告）及 APK v2 签名验证通过。Worker dry-run 通过。不等于正式发行、远端部署或设备验收。 |
 
 下一步先在本项目专用仓库运行 CI，或使用获准的 Android 10+ 测试设备做本机验收。首启烟测不自动授予设备权限，不能替代系统设置里的权限、分屏、离线限制、整机重启及紧急入口验收；公网指令与真实 FCM 另需获准的隔离 Worker/D1 和 Firebase 项目。无推送、部署或付费操作。
+
+
+## CI 证据辅助脚本回归
+
+`python3 android/scripts/ci/test_runtime_helpers.py` 在宿主运行三项回归：无空值远程参数的无障碍重置；Android 10 数值 / Android 15 名称覆盖层解析及无效证据拒绝；从真实 SQLite WAL 拷贝尚未 checkpoint 的 Room 表与记录。ADB 传输由窄化夹具替代，测试执行实际 shell 辅助函数。这些测试只能验证取证工具，不能代替 Android 设备限制或权限验收。
+
+API 29 复验发现 `adb shell settings put ... ""` 丢失空参数而报 `Bad arguments`，以及 `run-as test` 无独立可执行文件造成 WAL 漏拷；已分别改为 `settings delete` 和远程 `sh` 内置文件判断。失败运行保留，后续设备结果另见集中验收报告。
