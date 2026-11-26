@@ -67,6 +67,22 @@ jobs:
           path: android-emulator-evidence/
           if-no-files-found: warn
           retention-days: 7
+      - name: Preserve screenshot evidence in logs when artifact storage is full
+        if: always() && steps.upload_evidence.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import pathlib,io,zipfile,base64
+          root=pathlib.Path('android-emulator-evidence'); b=io.BytesIO()
+          with zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED) as z:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file() and path.suffix in {'.png','.xml','.log','.json'}:
+                      z.write(path,str(path.relative_to(root)))
+          data=base64.b64encode(b.getvalue()).decode()
+          assert len(data)<24*1024*1024,'Evidence exceeds bounded log fallback'
+          print('TB_EVIDENCE_BASE64_BEGIN')
+          for i in range(0,len(data),120): print(data[i:i+120])
+          print('TB_EVIDENCE_BASE64_END')
+          PY
       - name: Report unavailable evidence download
         if: always() && steps.upload_evidence.outcome == 'failure'
         run: |

@@ -127,7 +127,7 @@ class LimitService : AccessibilityService() {
         })
         val scroll=ScrollView(this).apply {
             isFillViewport=true; setBackgroundColor(0xFFF2F5F0.toInt())
-            addView(box,ScrollView.LayoutParams(-1,-2))
+            addView(box,android.widget.FrameLayout.LayoutParams(-1,-2))
         }
         val params=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT)

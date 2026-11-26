@@ -17,7 +17,9 @@ def seek(text,exact=True):
     for _ in range(16):
         n=find(text,exact)
         if n is not None:return n
-        adb('shell','input','swipe','190','700','190','300','250')
+        swipe()
+    capture('failure-missing-ui')
+    _,ns=nodes();print('Visible texts:',[n.get('text') for n in ns if n.get('text')],flush=True)
     raise AssertionError('Missing UI: '+text)
 def tap(n):
     x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
@@ -26,8 +28,14 @@ def capture(name):
     raw,ns=nodes(); (OUT/(name+'.xml')).write_bytes(raw)
     (OUT/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
     print('CAPTURE',name,flush=True)
+def swipe(down=False):
+    # Physical screenshot size tracks wm overrides as well as the runner AVD.
+    from struct import unpack
+    png=adb('exec-out','screencap','-p');w,h=unpack('>II',png[16:24]);x=str(w//2)
+    low,high=str(int(h*.82)),str(int(h*.28))
+    adb('shell','input','swipe',x,high if down else low,x,low if down else high,'180')
 def top():
-    for _ in range(12): adb('shell','input','swipe','190','320','190','1050','100')
+    for _ in range(8): swipe(True)
 def start(): adb('shell','am','start','-W','-n','dev.screentime/.MainActivity')
 start(); top(); capture('01-permission-guidance')
 tap(seek('本机限制')); seek('未启用本机限制');capture('02-local-controls')
