@@ -11,13 +11,16 @@ def nodes():
 def find(text,exact=True):
     raw,ns=nodes()
     for n in ns:
-        if n.get('text')==text or not exact and text in n.get('text',''):return n
+        if n.get('text')==text or n.get('content-desc')==text or not exact and text in n.get('text',''):
+            l,t,r,b=map(int,re.findall(r'\d+',n.get('bounds')))
+            if r>l and b>t:return n
     return None
 def seek(text,exact=True):
-    for _ in range(16):
+    for attempt in range(60):
         n=find(text,exact)
         if n is not None:return n
-        swipe()
+        # Short drags avoid skipping a whole text field on 320px AVDs.
+        swipe(fraction=.18)
     capture('failure-missing-ui')
     _,ns=nodes();print('Visible texts:',[n.get('text') for n in ns if n.get('text')],flush=True)
     raise AssertionError('Missing UI: '+text)
@@ -28,19 +31,23 @@ def capture(name):
     raw,ns=nodes(); (OUT/(name+'.xml')).write_bytes(raw)
     (OUT/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
     print('CAPTURE',name,flush=True)
-def swipe(down=False):
+def swipe(down=False,fraction=.50):
     # Physical screenshot size tracks wm overrides as well as the runner AVD.
     from struct import unpack
     png=adb('exec-out','screencap','-p');w,h=unpack('>II',png[16:24]);x=str(w//2)
-    low,high=str(int(h*.82)),str(int(h*.28))
-    adb('shell','input','swipe',x,high if down else low,x,low if down else high,'180')
+    low,high=str(int(h*.76)),str(int(h*(.76-fraction)))
+    adb('shell','input','swipe',x,high if down else low,x,low if down else high,'400')
 def top():
-    for _ in range(8): swipe(True)
+    for _ in range(60):
+        n=find('TIME BUDGET  /  本机')
+        if n is not None:return
+        swipe(True)
+    raise AssertionError('Could not return to header')
 def start(): adb('shell','am','start','-W','-n','dev.screentime/.MainActivity')
 start(); top(); capture('01-permission-guidance')
 tap(seek('本机限制')); seek('未启用本机限制');capture('02-local-controls')
 # Save a real rule through the UI, not seeded preferences. It remains opt-in disabled.
-tap(seek('上限分钟数（仅定时可留空）'));adb('shell','input','text','60');adb('shell','input','keyevent','BACK')
+field=seek('上限分钟数（仅定时可留空）');capture('02a-rule-entry');tap(field);adb('shell','input','text','60');adb('shell','input','keyevent','BACK')
 tap(seek('保存本机规则'));seek('已添加本机规则')
 raw=adb('shell','run-as','dev.screentime','cat','shared_prefs/local-controls.xml')
 policy=next(n.text for n in E.fromstring(raw).findall('string') if n.get('name')=='policy')
