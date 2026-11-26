@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Disposable emulator UI evidence; local-only, no server or production changes."""
-import os, subprocess, time, xml.etree.ElementTree as E, re, pathlib
+import os, subprocess, time, xml.etree.ElementTree as E, re, pathlib, json
 assert os.environ.get('ANDROID_SERIAL','').startswith('emulator-')
 OUT=pathlib.Path('android-emulator-evidence/visual'); OUT.mkdir(parents=True,exist_ok=True)
 def adb(*a): return subprocess.check_output(['adb',*a])
@@ -31,9 +31,17 @@ def top():
 def start(): adb('shell','am','start','-W','-n','dev.screentime/.MainActivity')
 start(); top(); capture('01-permission-guidance')
 tap(seek('本机限制')); seek('未启用本机限制');capture('02-local-controls')
+# Save a real rule through the UI, not seeded preferences. It remains opt-in disabled.
+tap(seek('上限分钟数（仅定时可留空）'));adb('shell','input','text','60');adb('shell','input','keyevent','BACK')
+tap(seek('保存本机规则'));seek('已添加本机规则')
+raw=adb('shell','run-as','dev.screentime','cat','shared_prefs/local-controls.xml')
+policy=next(n.text for n in E.fromstring(raw).findall('string') if n.get('name')=='policy')
+assert any(r.get('pkg') is None and r.get('limitMinutes')==60 for r in json.loads(policy)['rules'])
+top();seek('整个设备 · 每日 · 60 分钟');capture('02b-rule-saved-through-ui')
 # Reveal the real form without granting or simulating a server binding.
 top();tap(seek('收起本机限制'));tap(seek('网页绑定'));seek('服务器 HTTPS 地址');capture('03-pairing-form')
-assert find('同意并绑定') is None or find('同意并绑定').get('enabled')=='false'
+assert seek('同意并绑定').get('enabled')=='false'
+capture('03b-pairing-consent-disabled')
 top();tap(seek('收起网页绑定'))
 adb('shell','cmd','appops','set','--user','0','dev.screentime','GET_USAGE_STATS','allow')
 adb('shell','am','force-stop','dev.screentime');start();seek('设备活跃使用',False);capture('04-usage-granted')
@@ -46,4 +54,4 @@ try:
 finally:
     adb('shell','settings','put','system','font_scale','1.0');adb('shell','wm','size','reset');adb('shell','wm','density','reset')
     adb('shell','am','force-stop','dev.screentime');start()
-print('PASS visual navigation and pairing consent guard; screenshots require human visual review',flush=True)
+print('PASS UI rule persistence, visual navigation and pairing consent guard; screenshots require human visual review',flush=True)

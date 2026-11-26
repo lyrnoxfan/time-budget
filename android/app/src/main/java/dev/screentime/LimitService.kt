@@ -22,7 +22,7 @@ class LimitService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var foreground: String? = null
     private var loop: Job? = null
-    private var panel: LinearLayout? = null
+    private var panel: ScrollView? = null
     private var text: TextView? = null
     private val win by lazy { getSystemService(WindowManager::class.java) }
     override fun onServiceConnected() {
@@ -86,21 +86,52 @@ class LimitService : AccessibilityService() {
     private fun showPanel(decision: Decision) {
         val message=if (decision.reason.contains("上限")) "${decision.reason}\n已记录 ${decision.usedMs/60_000} 分钟 · 剩余 ${decision.remainingMs/60_000} 分钟" else decision.reason
         text?.let { it.text=message; return }
+        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
         val box=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(24,24,24,24); setBackgroundColor(0xFFF1F6EF.toInt())
+            orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+            setPadding(dp(28),dp(48),dp(28),dp(48))
         }
-        val title=TextView(this).apply { text=message; textSize=22f; setTextColor(0xFF1D3929.toInt()); gravity=Gravity.CENTER }
+        box.addView(TextView(this).apply {
+            text="TIME BUDGET / 留一点空白"; textSize=12f; letterSpacing=.12f
+            setTextColor(0xFF617469.toInt()); gravity=Gravity.CENTER
+        })
+        box.addView(TextView(this).apply {
+            text="已触发使用限制"; textSize=30f; setTypeface(typeface,android.graphics.Typeface.BOLD)
+            setTextColor(0xFF193A2D.toInt()); gravity=Gravity.CENTER
+            setPadding(0,dp(18),0,dp(12))
+        })
+        val title=TextView(this).apply {
+            text=message; textSize=18f; setTextColor(0xFF456550.toInt()); gravity=Gravity.CENTER
+            setPadding(0,0,0,dp(24))
+        }
         box.addView(title)
-        box.addView(Button(this).apply { text="返回桌面"; setOnClickListener { clearPanel(); foreground=null; performGlobalAction(GLOBAL_ACTION_HOME) } })
-        box.addView(Button(this).apply { text="在本机暂停限制 15 分钟"; setOnClickListener {
+        fun action(label:String,primary:Boolean=false,work:()->Unit) {
+            box.addView(Button(this).apply {
+                text=label; textSize=16f; isAllCaps=false; minHeight=dp(52)
+                setTextColor(if(primary)0xFFFFFFFF.toInt() else 0xFF245C43.toInt())
+                backgroundTintList=android.content.res.ColorStateList.valueOf(if(primary)0xFF245C43.toInt() else 0xFFE3ECE3.toInt())
+                setOnClickListener{work()}
+            },LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10)})
+        }
+        action("返回桌面",true) { clearPanel(); foreground=null; performGlobalAction(GLOBAL_ACTION_HOME) }
+        action("在本机暂停限制 15 分钟") {
             controlPrefs(this@LimitService).edit().putLong("pause",System.currentTimeMillis()+900_000).apply(); clearPanel()
-        } })
-        box.addView(Button(this).apply { text="打开无障碍设置"; setOnClickListener {
+        }
+        action("打开无障碍设置") {
             clearPanel(); foreground=null; startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } })
+        }
+        box.addView(TextView(this).apply {
+            text="普通模式不是系统锁机。你始终可以在本机暂停限制，或在系统设置中关闭服务。"
+            textSize=13f; setTextColor(0xFF617469.toInt()); gravity=Gravity.CENTER
+            setPadding(0,dp(24),0,0)
+        })
+        val scroll=ScrollView(this).apply {
+            isFillViewport=true; setBackgroundColor(0xFFF2F5F0.toInt())
+            addView(box,ScrollView.LayoutParams(-1,-2))
+        }
         val params=WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT)
-        win.addView(box,params); panel=box; text=title
+        win.addView(scroll,params); panel=scroll; text=title
     }
     private fun clearPanel() { panel?.let { runCatching { win.removeView(it) } }; panel=null; text=null }
     override fun onInterrupt() { clearPanel() }

@@ -38,3 +38,7 @@ nav button{flex:1;border-color:transparent;background:transparent;white-space:no
 fieldset{border:1px solid #d8e2d8;border-radius:15px;padding:1rem;margin:1rem 0;background:#fbfcfb}fieldset legend{padding:0 .4rem;font-weight:650}fieldset label{margin:.35rem .8rem .35rem 0}
 @media(max-width:640px){main{padding:14px}header{align-items:flex-start;flex-direction:column;border-radius:22px;padding:24px 20px}header:after{right:-165px}.identity{width:100%;justify-content:space-between}.panel{border-radius:18px}nav{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}nav button{min-width:0;padding:.55rem .55rem}.chart{height:220px}.rank li{flex-wrap:wrap}}
 @media(max-width:460px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}.metric{padding:.8rem .7rem;min-height:90px}.metric strong{font-size:1.08rem}.history-range{gap:.4rem}.history-range label{flex:1 1 45%}.split{align-items:flex-start}.split select{max-width:45%}.facts{gap:.35rem}.facts span{font-size:.8rem;padding:.38rem .55rem}}
+/* Account identifiers and old package names must not widen a small screen. */
+.panel{min-width:0;overflow-wrap:anywhere}
+fieldset{min-inline-size:0}
+select{max-width:100%}
