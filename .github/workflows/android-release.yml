@@ -1,0 +1,104 @@
+name: Signed Android release
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag to publish
+        required: true
+        type: string
+        default: v0.1.2
+permissions:
+  contents: write
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'lyrnoxfan/time-budget' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Validate release inputs and secret
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ -n "$RELEASE_KEY_PASSWORD" ]] || { echo 'Missing Actions secret RELEASE_KEY_PASSWORD.'; exit 1; }
+          version=$(sed -n 's/.*versionName = \"\([^\"]*\)\".*/\1/p' android/app/build.gradle.kts)
+          [[ -n "$version" && "$RELEASE_TAG" == "v$version" ]] || { echo 'Release tag must match the Android versionName.'; exit 1; }
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; refusing to overwrite it."
+            exit 1
+          fi
+      - name: Run Android tests and build release APK
+        run: ./gradlew :core:test :app:assembleRelease
+        working-directory: android
+      - name: Obtain or create the encrypted release keystore
+        run: |
+          set -euo pipefail
+          keydir="$RUNNER_TEMP/signing-key"
+          mkdir -m 700 -p "$keydir"
+          if gh release view signing-key-backup --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download signing-key-backup --repo "$GITHUB_REPOSITORY" --pattern release-signing-key.p12 --dir "$keydir"
+            test -s "$keydir/release-signing-key.p12"
+          else
+            keytool -genkeypair -noprompt \
+              -keystore "$keydir/release-signing-key.p12" \
+              -storetype PKCS12 \
+              -storepass:env RELEASE_KEY_PASSWORD \
+              -keypass:env RELEASE_KEY_PASSWORD \
+              -alias time-budget-release \
+              -keyalg RSA -keysize 3072 -validity 10000 \
+              -dname 'CN=Time Budget Release, OU=Android, O=Lyrnox, C=US'
+          fi
+      - name: Sign and verify APK
+        run: |
+          set -euo pipefail
+          unsigned="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$unsigned"
+          aligned="$RUNNER_TEMP/app-release-aligned.apk"
+          signed="$RUNNER_TEMP/time-budget-release.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f -v 4 "$unsigned" "$aligned"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$RUNNER_TEMP/signing-key/release-signing-key.p12" \
+            --ks-key-alias time-budget-release \
+            --ks-pass env:RELEASE_KEY_PASSWORD \
+            --key-pass env:RELEASE_KEY_PASSWORD \
+            --out "$signed" "$aligned"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$signed"
+          sha256sum "$signed" | tee "$RUNNER_TEMP/apk-sha256.txt"
+          echo "APK_SHA256=$(cut -d ' ' -f1 "$RUNNER_TEMP/apk-sha256.txt")" >> "$GITHUB_ENV"
+      - name: Publish encrypted keystore backup if needed
+        run: |
+          set -euo pipefail
+          if ! gh release view signing-key-backup --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create signing-key-backup \
+              "$RUNNER_TEMP/signing-key/release-signing-key.p12" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title 'Encrypted Android signing-key backup' \
+              --notes 'Password-protected PKCS#12 backup. Its password is stored separately in the repository Actions secret RELEASE_KEY_PASSWORD and the owner’s Wallet.'
+          fi
+      - name: Publish signed APK
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" \
+            "$RUNNER_TEMP/time-budget-release.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Time Budget $RELEASE_TAG" \
+            --notes "Signed APK for commit $GITHUB_SHA. SHA-256: $APK_SHA256. The password-protected PKCS#12 signing-key backup is in the private signing-key-backup release."
