@@ -3,6 +3,7 @@ package dev.screentime
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun Controls(app:TimeApp, version:Int, selectedPackage:String?, ruleLaunch:Int, appNames:Map<String,String>) {
     val activity=LocalContext.current
     val prefs=remember{controlPrefs(app)}
@@ -34,12 +36,20 @@ import java.util.UUID
         val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if(key in setOf("sync_status","pause","remote_stop","remote_version"))stamp++ }
         prefs.registerOnSharedPreferenceChangeListener(listener);onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        TextButton(onClick={showSettings=!showSettings}){Text(if(showSettings)"收起限制" else "本机限制")}
-        TextButton(onClick={showPair=!showPair}){Text(if(showPair)"收起绑定" else "网页绑定")}
+    Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    Card(shape=RoundedCornerShape(16.dp), colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text("限制与同步", style=MaterialTheme.typography.titleMedium)
+            Text("本机规则离线生效；网页指令需联网同步。", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick={showSettings=!showSettings}){Text(if(showSettings)"收起本机限制" else "本机限制")}
+                TextButton(onClick={showPair=!showPair}){Text(if(showPair)"收起网页绑定" else "网页绑定")}
+            }
+            if(msg.isNotEmpty()) Text(msg, color=MaterialTheme.colorScheme.primary)
+        }
     }
-    if(msg.isNotEmpty())Text(msg)
-    if(showSettings){
+    if(showSettings) Card(shape=RoundedCornerShape(18.dp), colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("本机限制",style=MaterialTheme.typography.titleMedium)
         Text("只在你主动启用后依据前台应用包名执行，不读取内容或键盘。普通模式不是系统锁机；电话、系统设置、桌面及识别到的系统应用不阻止。")
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -48,7 +58,7 @@ import java.util.UUID
             Text(if(enabled)"已允许本机限制" else "未启用本机限制")
         }
         TextButton(onClick={activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))}){Text(if(hasPermissions)"查看无障碍权限" else "打开设置，手动开启无障碍")}
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedButton(onClick={prefs.edit().putLong("pause",System.currentTimeMillis()+15*60_000).apply();msg="本机限制暂停 15 分钟"}){Text("暂停 15 分钟")}
             TextButton(onClick={prefs.edit().remove("pause").apply();msg="已恢复规则"}){Text("恢复规则")}
         }
@@ -104,16 +114,18 @@ import java.util.UUID
                 if(release)"已临时解除单应用规则 30 分钟" else "已增加 $minutes 分钟额度，有效期 $duration 分钟"
             } else "保存失败"
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)){
             listOf(15,30,60).forEach { n -> TextButton(onClick={grant(n,false)}){Text("增加 $n 分钟")} }
         }
         TextButton(onClick={grant(0,true)},enabled=pkg.isNotBlank()){Text("解除该应用规则 30 分钟")}
         var whitelist by remember(stamp){mutableStateOf(cfg.optJSONArray("whitelist")?.let{a->(0 until a.length()).joinToString(" "){a.getString(it)}}?:"")}
         OutlinedTextField(whitelist,{whitelist=it},label={Text("白名单包名，以空格分隔")},modifier=Modifier.fillMaxWidth())
         TextButton(onClick={val items=whitelist.trim().split(Regex("[ ,]+" )).filter{it.isNotEmpty()};if(items.size>200||items.any{!packagePattern.matches(it)})msg="请检查白名单包名" else{cfg.put("whitelist",JSONArray(items));if(saveConfig())msg="已保存白名单"}}){Text("保存白名单")}
-        if(msg.isNotEmpty())Text(msg)
+        if(msg.isNotEmpty())Text(msg, color=MaterialTheme.colorScheme.primary)
+        }
     }
-    if(showPair){
+    if(showPair) Card(shape=RoundedCornerShape(18.dp), colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("网页绑定",style=MaterialTheme.typography.titleMedium)
         Text("绑定后，所选服务器会收到应用名称、包名、最多近 90 天的已有用量、权限状态与近期限制记录，并可向本机发送规则和限制指令。不会上传应用内容。仅在你授权的设备和信任的服务器上使用。")
         val bound=remember(stamp){sync.paired()}
@@ -131,7 +143,9 @@ import java.util.UUID
             Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){Checkbox(consent,{consent=it});Text("我同意上传上述用量数据并接收策略。")}
             Button(onClick={run{sync.pair(url,code.trim(),name.trim());code="";msg="绑定成功，等待同步"}},enabled=!busy&&consent){Text("同意并绑定")}
         }
-        if(msg.isNotEmpty())Text(msg)
+        if(msg.isNotEmpty())Text(msg, color=MaterialTheme.colorScheme.primary)
+        }
+    }
     }
     if(confirmLocalDisconnect)AlertDialog(onDismissRequest={confirmLocalDisconnect=false},title={Text("只断开本机？")},text={Text("会立即删除本机保存的远程规则与令牌。旧设备在服务器上仍需解绑；本机规则仍有效。")},confirmButton={TextButton(onClick={confirmLocalDisconnect=false;run{sync.disconnectLocal()}}){Text("断开本机")}},dismissButton={TextButton(onClick={confirmLocalDisconnect=false}){Text("取消")}})
 }

@@ -51,6 +51,11 @@ jobs:
           disable-linux-hw-accel: false
           script: |
             export ANDROID_SERIAL=emulator-${EMULATOR_PORT:-5554}
+            bash android/scripts/emulator-smoke.sh
+            python3 android/scripts/ci/emulator-visual.py
+            # Remove only the disposable emulator test installation, so the original
+            # fresh-install smoke remains an independent first-run check.
+            adb uninstall dev.screentime
             bash android/scripts/ci/run-emulator-scenarios.sh
       - name: Upload smoke evidence (optional storage)
         id: upload_evidence

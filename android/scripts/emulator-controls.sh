@@ -42,7 +42,9 @@ missing_usage() {
 ready_usage() {
   local xml
   xml=$(adb shell uiautomator dump /sdcard/time-budget-controls.xml 2>/dev/null && adb shell cat /sdcard/time-budget-controls.xml) || return 1
-  [[ "$xml" == *时光预算* && "$xml" == *设备活跃使用* && "$xml" != *当前没有使用情况访问权限* ]]
+  # The redesigned dashboard places statistics below device controls. Check
+  # the permission-dependent header, not an offscreen lazy-list item.
+  [[ "$xml" == *时光预算* && "$xml" == *刷新用量* && "$xml" != *当前没有使用情况访问权限* ]]
 }
 accessibility_state() {
   local dump services enabled target_enabled=false
