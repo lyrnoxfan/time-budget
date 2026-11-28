@@ -112,9 +112,11 @@ class UsageRepository(private val context: Context, private val db: UsageDb) {
             input += Event(event.timeStamp, signal, event.packageName.orEmpty(), event.className.orEmpty())
         }
         if (!permitted()) {
+            // Access can be revoked while the event stream is being read. Preserve the
+            // last successful watermark so the still-retained interval is collected after
+            // access returns instead of being silently skipped.
             keyguardSample = null
             screenSample = null
-            dao.saveCursor(encode(State(end)))
             return@withTransaction false
         }
         // A device without a visible keyguard can omit KEYGUARD_HIDDEN entirely.
