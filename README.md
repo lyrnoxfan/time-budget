@@ -1,36 +1,69 @@
-# 时光预算 · Android 使用时长管理
+<h1 align="center">时光预算 · Time Budget</h1>
 
-独立 Android 应用、Astro/React Web 控制台和 Cloudflare Worker/D1 API。适合自用或设备使用者明确同意的管理，不是远程锁机、监控工具或不可绕过的家长控制。测试数据只存在于隔离测试数据库，不含在运行界面或发行数据中。
+<p align="center">一款面向 Android 的使用时长管理工具：本机统计用量、按规则限制应用，并通过 Web 控制台与 Worker 后端远程查看与下发策略。</p>
 
-| 目录 | 内容 |
+<p align="center">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.1.10-7F52FF?logo=kotlin&logoColor=white">
+  <img alt="Android" src="https://img.shields.io/badge/Android-API%2029%2B-3DDC84?logo=android&logoColor=white">
+  <img alt="Astro" src="https://img.shields.io/badge/Astro-7-FF5D01?logo=astro&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white">
+  <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white">
+  <img alt="Cloudflare D1" src="https://img.shields.io/badge/Cloudflare%20D1-F38020?logo=cloudflare&logoColor=white">
+</p>
+
+## 📝 简介
+
+时光预算是由**独立 Android 应用**、**Astro/React Web 控制台**和 **Cloudflare Worker/D1 API** 三部分组成的开源项目。它在设备使用者亲手授权的前提下，读取系统使用情况数据、展示用量趋势，并按规则对应用或设备设置时长限制。
+
+它适合自用，或设备使用者明确同意的管理场景；**不是远程锁机、监控或不可绕过的家长控制工具**，使用者可随时在手机上关闭限制、撤销权限或解绑。测试数据只存在于隔离测试数据库，不包含在运行界面或发行数据中。
+
+## ✨ 功能特性
+
+- **本机用量统计**：基于系统使用情况访问权限，按应用、按小时统计前台使用与设备活跃时长，展示日/周/月趋势。
+- **本地策略引擎**：纯 Kotlin 实现使用事件投影、自然周期计算与本地规则判定，配套 JVM 单元测试。
+- **本机限制**：为设备或所选应用添加额度、启用规则；通过无障碍服务执行限制，支持暂停与临时解限。
+- **可选网页绑定**：手机与自建后端配对后，可在 Web 控制台查看状态并下发同步、暂停、延长额度等命令。
+- **REST 同步**：手机经 HTTPS 与 Worker API 同步用量快照、策略与命令回执，推送仅作为可选的唤醒提示（FCM）。
+- **Web 控制台**：Astro 静态站点加载 + React 交互面板，使用 ECharts 渲染用量图表，响应式布局。
+- **隐私优先**：默认不上传本机数据，绑定并经用户确认后才上传；设备令牌以 Android Keystore 加密，服务端只存哈希。
+
+## 🧱 技术栈 / 架构
+
+| 层 | 技术 |
 |---|---|
-| `android/core` | 纯 Kotlin 使用事件投影、自然周期与本地策略引擎、JVM 单测 |
-| `android/app` | Android 10+（API 29）的 Kotlin、Compose、Room、WorkManager、OkHttp、FCM；统计、限制、可选配对 |
-| `backend` | Worker TypeScript REST API、D1 迁移、Miniflare/D1 测试 |
-| `web` | Astro 静态载入、React 操作面板、ECharts、响应式 CSS |
+| Android | Kotlin 2.1、Jetpack Compose、Room、WorkManager、OkHttp、Firebase Cloud Messaging（可选），minSdk 29 / targetSdk 35 |
+| 核心库 | 纯 Kotlin（JVM）用量投影与策略引擎 |
+| Web | Astro 7、React 19、ECharts 6、TypeScript 5.9 |
+| 后端 | Cloudflare Workers、TypeScript、Zod、Cloudflare D1（SQLite） |
+| 构建工具 | Gradle 8.10.2（Wrapper）、pnpm 11、Node 24 |
 
-## 快速开始：不联网也可以看本机统计
+## 🚀 快速开始 / 构建
 
-1. 安装 Debug APK（测试包，不能作为正式发行包）。打开「时光预算」，由手机使用者在系统设置里打开「使用情况访问权限」。首次采集覆盖范围不等于整天，缺失范围不是零。
-2. 如需限制，先在「本机限制」添加规则并明确启用，再在 Android 无障碍设置手动开启「时光预算限制服务」。某些 Android 13+ 设备对侧载应用默认限制无障碍；若设备不允许授权，只使用统计，不尝试绕过系统。
-3. 部署好个人后端且确定信任后，才在 Web 登录、生成一次性绑定码。手机「网页绑定」中输入完整的 HTTPS 根地址、名称和绑定码，并确认授权。Web 显示的是手机报告的状态；推送成功只意味着发出了同步提示，不代表送达或执行。
-4. 可从手机应用关闭限制、暂停 15 分钟、到系统设置撤销权限、卸载或解绑。电话/紧急功能/系统界面优先放行。解绑不等于自动删除服务器已有历史（见隐私说明）；若设备离线，手机可能继续执行已缓存规则，仍可随时在本机关闭。
+### Android
 
-## Android 开发
-
-- JDK 17、SDK platform 35、build-tools 35.0.0、Gradle 8.10.2（已提供 Wrapper）。设置 `ANDROID_HOME` 或 IDE 生成 `android/local.properties`。
-- 从 `android/` 运行 `./gradlew :core:test :app:lintDebug :app:assembleDebug`；输出 `app/build/outputs/apk/debug/app-debug.apk`。可用 `adb install -r app/build/outputs/apk/debug/app-debug.apk` 安装到已授权调试设备。
-- APK 默认不含 Firebase 配置；网页绑定后，手机上的「立即同步」和 WorkManager 网络恢复/周期同步不依赖 FCM。周期任务最短约 15 分钟，实际由 Android 调度，不能保证送达时限。
-- 要打开 FCM，在自己的 Firebase 项目登记 `dev.screentime` Android 客户端并在构建时设置 `-Pfirebase_app_id=… -Pfirebase_api_key=… -Pfirebase_project_id=… -Pfirebase_sender_id=…`。这是 Firebase 客户端配置，不是服务端密钥。手机有对应 Google Play 服务且绑定后才初始化客户端；无 Google Play 服务时使用 REST 同步。公开分发前检查 Android、OEM 和分发渠道的无障碍/设备管理及隐私披露规则。
-
-## Web 与后端部署
-
-需要 Node 24 与 pnpm 11（使用冻结锁文件）。Web 静态文件和 `/api/*` 走同一域名，无跨域配置。
+需要 JDK 17、Android SDK platform 35 与 build-tools 35.0.0（Gradle Wrapper 已提供）。设置 `ANDROID_HOME`，或由 IDE 生成 `android/local.properties`。
 
 ```sh
+cd android
+./gradlew :core:test :app:lintDebug :app:assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Debug APK 为测试包，不能作为正式发行包。安装后由手机使用者亲手开启「使用情况访问权限」；如需限制，再手动开启无障碍服务。
+
+### Web 与后端
+
+需要 Node 24 与 pnpm 11（使用冻结锁文件）。Web 静态文件与 `/api/*` 部署在同一域名下，无跨域配置。
+
+```sh
+# 构建 Web 前端
 cd web
 pnpm install --frozen-lockfile
 ASTRO_TELEMETRY_DISABLED=1 pnpm run build
+
+# 校验并测试后端
 cd ../backend
 pnpm install --frozen-lockfile
 pnpm run check
@@ -38,14 +71,31 @@ pnpm test
 pnpm run preview:build
 ```
 
-本地模拟：在 `backend/.dev.vars` 设置 `AUTH_PEPPER`（至少 32 个随机字符），用 `pnpm exec wrangler d1 migrations apply time-budget --local` 初始化隔离 SQLite；运行 `pnpm exec wrangler dev --local-protocol https`，在浏览器打开 `https://localhost:8787`。浏览器测试可使用本地开发证书；不要把放行该证书或 HTTP 的设置带到 Android 安装包。API 不接受生产 HTTP；`LOCAL_DEV=1` 仅用于回环 HTTP 的开发诊断，不用于生产。不要拿旧的聊天或博客 Worker、数据库来测试。
+本地模拟：在 `backend/.dev.vars` 设置 `AUTH_PEPPER`（至少 32 个随机字符），初始化隔离 SQLite 后启动本地 Worker：
 
-远程部署前，先在自己的 Cloudflare 账户建立新的 D1（如 `pnpm exec wrangler d1 create time-budget`），把输出 ID 填入 `backend/wrangler.toml`；默认占位 ID 不可部署生产。用 `pnpm exec wrangler secret put AUTH_PEPPER` 写入至少 32 字符随机字符串（丢失或更换会让既有密码无法校验，生产需独立保管）；执行 `pnpm exec wrangler d1 migrations apply time-budget --remote` 并运行 `pnpm exec wrangler deploy`。使用 Cloudflare HTTPS 域名，注册新账号前验证有正确且独立的数据库绑定，禁止在公开站点复用开发凭证。
+```sh
+cd backend
+pnpm exec wrangler d1 migrations apply time-budget --local
+pnpm exec wrangler dev --local-protocol https
+```
 
-如启用 FCM，确保启用了 Firebase Cloud Messaging HTTP v1 API，给专用服务账号授予发送消息所需权限，用 `pnpm exec wrangler secret put FIREBASE_SERVICE_ACCOUNT` 写入包含 `project_id`、`client_email`、`private_key` 的服务端 JSON。服务端密钥不应进入仓库、APK、日志或前端。FCM 只发送 `type=sync` 唤醒提示，不发送策略、命令、账号或应用数据。公开站点还应配置滥用防控、备份及数据保留策略；首版注册不发送邮件验证或重置链接，不把邮箱当作已验证身份。
+远程部署前，请在自有 Cloudflare 账户新建 D1，将输出 ID 填入 `backend/wrangler.toml`，用 `pnpm exec wrangler secret put AUTH_PEPPER` 写入密钥，再执行迁移与 `pnpm exec wrangler deploy`。API 与状态定义见 [docs/API.md](docs/API.md)，隐私与数据说明见 [docs/PRIVACY.md](docs/PRIVACY.md)。
 
-API/状态定义见 [docs/API.md](docs/API.md)，统计、权限和数据说明见 [docs/PRIVACY.md](docs/PRIVACY.md)，实际结果与待做设备验收见 [docs/TESTS.md](docs/TESTS.md)。
+## 📂 目录结构
 
-## 设备验收入口
+```
+time-budget/
+├── android/
+│   ├── core/        # 纯 Kotlin 用量投影与本地策略引擎（含 JVM 单测）
+│   └── app/         # Android 应用：Compose、Room、WorkManager、OkHttp、FCM
+├── backend/         # Cloudflare Worker TypeScript API、D1 迁移与 Miniflare/D1 测试
+├── web/             # Astro 静态站点 + React 控制台 + ECharts
+├── docs/            # API、隐私、测试与发布文档
+└── .github/         # CI：构建校验、模拟器冒烟、签名发布工作流
+```
 
-本机统计的应用列表可直接进入指定应用的限额编辑；「本机限制」可为设备或所选应用增加额度，也可仅解除所选应用规则 30 分钟。增加额度不会自动跳过定时规则；解除 App 规则不会解除设备级暂停。报告与设备验收清单见 [docs/TESTS.md](docs/TESTS.md)；隔离发布及真实 FCM 验收见 [docs/STAGING.md](docs/STAGING.md)。
+## 📄 许可 / 致谢
+
+- 本仓库当前未附带 `LICENSE` 文件；如后续添加，请以仓库中的许可证正文为准，本文档不新增或改变任何许可条款。
+- 使用范围：本项目面向自用或设备使用者明确同意的管理，**不是远程锁机、监控工具或不可绕过的家长控制**。请遵守 Android、设备厂商与分发渠道关于无障碍、设备管理及隐私披露的相关规则。
+- 统计与数据口径、权限说明见 [docs/PRIVACY.md](docs/PRIVACY.md)；设备验收结果见 [docs/TESTS.md](docs/TESTS.md)；隔离发布与真实 FCM 验收见 [docs/STAGING.md](docs/STAGING.md)。
